@@ -1,17 +1,18 @@
 # Databricks Asset Bundle – Trusted Claims
+# Production Ready structure
 
 bundle:
   name: trusted-claims
 
-workspace:
-  host: ${var.workspace_host}
-
 variables:
+  env:
+    description: Deployment environment (dev | staging | prod)
+    default: dev
   catalog:
-    description: Catalogue Unity Catalog
+    description: Unity Catalog target catalog
     default: data_quality
   warehouse_id:
-    description: ID du SQL Warehouse Serverless
+    description: SQL Warehouse ID (Serverless)
     default: ""
 
 targets:
@@ -19,6 +20,19 @@ targets:
     mode: development
     default: true
     workspace:
-      host: ${var.workspace_host}
+      host: https://dbc-9c292961-966e.cloud.databricks.com/
+    variables:
+      env: dev
+      catalog: data_quality
 
-# Resources will be added in subsequent phases
+  prod:
+    mode: production
+    workspace:
+      host: https://dbc-9c292961-966e.cloud.databricks.com/
+    variables:
+      env: prod
+      catalog: data_quality_prod
+
+# Resources (jobs, pipelines...) will be added in resources/
+include:
+  - resources/*.yml
