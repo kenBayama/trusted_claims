@@ -10,11 +10,12 @@ Tags UC         : owner=data-engineering, domain=claims, layer=bronze, sensitivi
 SLA             : none (couche brute)
 Owner           : data-engineering
 """
+
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 import logging
 import random
-from datetime import datetime, timedelta
 
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
@@ -30,29 +31,31 @@ from trusted_claims.common import apply_uc_tags
 logger = logging.getLogger(__name__)
 
 # Schéma brut (sans métadonnées d'ingestion)
-RAW_SCHEMA = StructType([
-    StructField("claim_id",      StringType(), True),
-    StructField("policy_id",     StringType(), True),
-    StructField("incident_date", StringType(), True),
-    StructField("report_date",   StringType(), True),
-    StructField("claim_amount",  DoubleType(), True),
-    StructField("claim_status",  StringType(), True),
-    StructField("claim_type",    StringType(), True),
-    StructField("customer_id",   StringType(), True),
-])
+RAW_SCHEMA = StructType(
+    [
+        StructField("claim_id", StringType(), True),
+        StructField("policy_id", StringType(), True),
+        StructField("incident_date", StringType(), True),
+        StructField("report_date", StringType(), True),
+        StructField("claim_amount", DoubleType(), True),
+        StructField("claim_status", StringType(), True),
+        StructField("claim_type", StringType(), True),
+        StructField("customer_id", StringType(), True),
+    ]
+)
 
 _CLAIM_STATUSES = ["open", "closed", "pending", "OPEN", None]
-_CLAIM_TYPES    = ["auto", "habitation", "sante", "other", None]
+_CLAIM_TYPES = ["auto", "habitation", "sante", "other", None]
 
 _SCHEMA = "claims_bronze"
-_TABLE  = "claims_raw"
+_TABLE = "claims_raw"
 
 _UC_TAGS = {
-    "owner":       "data-engineering",
-    "domain":      "claims",
-    "layer":       "bronze",
+    "owner": "data-engineering",
+    "domain": "claims",
+    "layer": "bronze",
     "sensitivity": "internal",
-    "sla":         "none",
+    "sla": "none",
 }
 
 
@@ -87,39 +90,39 @@ def generate_synthetic_claims(
         if i % 50 == 0 and i > 0:
             claim_id = f"CLM{100000 + i - 1}"
 
-        policy_id    = f"POL{random.randint(1000, 9999)}"
-        incident_dt  = datetime(2024, 1, 1) + timedelta(days=random.randint(0, 600))
-        report_dt    = incident_dt + timedelta(days=random.randint(0, 30))
+        policy_id = f"POL{random.randint(1000, 9999)}"
+        incident_dt = datetime(2024, 1, 1) + timedelta(days=random.randint(0, 600))
+        report_dt = incident_dt + timedelta(days=random.randint(0, 30))
 
         claim_amount = round(random.uniform(100, 50000), 2)
         if i % 30 == 0:
-            claim_amount = None                   # montant null
+            claim_amount = None  # montant null
         elif i % 40 == 0:
-            claim_amount = -abs(claim_amount)     # montant négatif
+            claim_amount = -abs(claim_amount)  # montant négatif
         elif i % 7 == 0:
-            claim_amount = 999_999.99             # montant aberrant (hors seuil métier)
+            claim_amount = 999_999.99  # montant aberrant (hors seuil métier)
 
         claim_status = random.choice(_CLAIM_STATUSES)
-        claim_type   = random.choice(_CLAIM_TYPES)
+        claim_type = random.choice(_CLAIM_TYPES)
 
-        data.append((
-            claim_id,
-            policy_id,
-            incident_dt.strftime("%Y-%m-%d"),
-            report_dt.strftime("%Y-%m-%d"),
-            claim_amount,
-            claim_status,
-            claim_type,
-            f"CUST{random.randint(10000, 99999)}",
-        ))
+        data.append(
+            (
+                claim_id,
+                policy_id,
+                incident_dt.strftime("%Y-%m-%d"),
+                report_dt.strftime("%Y-%m-%d"),
+                claim_amount,
+                claim_status,
+                claim_type,
+                f"CUST{random.randint(10000, 99999)}",
+            )
+        )
 
     df = spark.createDataFrame(data, RAW_SCHEMA)
 
     # Métadonnées d'ingestion
-    df = (
-        df
-        .withColumn("ingestion_timestamp", F.current_timestamp())
-        .withColumn("source_file", F.lit("synthetic_claims_v1"))
+    df = df.withColumn("ingestion_timestamp", F.current_timestamp()).withColumn(
+        "source_file", F.lit("synthetic_claims_v1")
     )
 
     return df
@@ -128,7 +131,7 @@ def generate_synthetic_claims(
 def write_bronze(
     spark: SparkSession,
     df: DataFrame,
-    catalog: str = "data_quality",
+    catalog: str = "trusted_claims",
 ) -> None:
     """
     Écrit le DataFrame Bronze dans Unity Catalog et applique les tags UC (idempotent).
@@ -136,15 +139,14 @@ def write_bronze(
     Args:
         spark   : SparkSession active
         df      : DataFrame à écrire
-        catalog : Nom du catalogue Unity Catalog (défaut : data_quality)
+        catalog : Nom du catalogue Unity Catalog (défaut : trusted_claims)
     """
     table_fqn = f"{catalog}.{_SCHEMA}.{_TABLE}"
     (
-        df.write
-          .format("delta")
-          .mode("overwrite")
-          .option("overwriteSchema", "true")
-          .saveAsTable(table_fqn)
+        df.write.format("delta")
+        .mode("overwrite")
+        .option("overwriteSchema", "true")
+        .saveAsTable(table_fqn)
     )
     apply_uc_tags(spark, table_fqn, _UC_TAGS)
     logger.info("Bronze table écrite et taguée : %s", table_fqn)
@@ -152,7 +154,7 @@ def write_bronze(
 
 def run(
     spark: SparkSession,
-    catalog: str = "data_quality",
+    catalog: str = "trusted_claims",
     n_rows: int = 2000,
 ) -> DataFrame:
     """

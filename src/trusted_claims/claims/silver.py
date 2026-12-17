@@ -10,6 +10,7 @@ Tags UC         : owner=data-engineering, domain=claims, layer=silver, sensitivi
 SLA             : none (couche intermédiaire)
 Owner           : data-engineering
 """
+
 from __future__ import annotations
 
 import logging
@@ -28,22 +29,23 @@ AMOUNT_MAX: float = 100_000.0
 
 # Tags Unity Catalog (standards.md §6)
 _UC_TAGS_CLEANED = {
-    "owner":       "data-engineering",
-    "domain":      "claims",
-    "layer":       "silver",
+    "owner": "data-engineering",
+    "domain": "claims",
+    "layer": "silver",
     "sensitivity": "internal",
-    "sla":         "none",
+    "sla": "none",
 }
 _UC_TAGS_QUARANTINE = {
-    "owner":       "data-engineering",
-    "domain":      "claims",
-    "layer":       "silver",
+    "owner": "data-engineering",
+    "domain": "claims",
+    "layer": "silver",
     "sensitivity": "internal",
-    "sla":         "none",
+    "sla": "none",
 }
 
 
 # ── Fonctions internes ────────────────────────────────────────────────────────
+
 
 def _filter_valid(df: DataFrame) -> DataFrame:
     """Retourne uniquement les enregistrements valides selon les règles métier."""
@@ -70,26 +72,21 @@ def _filter_invalid(df: DataFrame) -> DataFrame:
 def _standardize_fields(df: DataFrame) -> DataFrame:
     """Standardise les champs : casse, trim, typage des dates."""
     return (
-        df
-        .withColumn("claim_status", F.lower(F.trim(F.col("claim_status"))))
-        .withColumn("claim_type",   F.lower(F.trim(F.col("claim_type"))))
+        df.withColumn("claim_status", F.lower(F.trim(F.col("claim_status"))))
+        .withColumn("claim_type", F.lower(F.trim(F.col("claim_type"))))
         .withColumn("incident_date", F.to_date(F.col("incident_date")))
-        .withColumn("report_date",   F.to_date(F.col("report_date")))
+        .withColumn("report_date", F.to_date(F.col("report_date")))
     )
 
 
 def _deduplicate(df: DataFrame) -> DataFrame:
     """Déduplique par claim_id en conservant l'enregistrement le plus récent."""
     window = Window.partitionBy("claim_id").orderBy(F.col("ingestion_timestamp").desc())
-    return (
-        df
-        .withColumn("_rn", F.row_number().over(window))
-        .filter(F.col("_rn") == 1)
-        .drop("_rn")
-    )
+    return df.withColumn("_rn", F.row_number().over(window)).filter(F.col("_rn") == 1).drop("_rn")
 
 
 # ── Fonctions publiques ───────────────────────────────────────────────────────
+
 
 def clean_claims(df: DataFrame) -> DataFrame:
     """
@@ -124,8 +121,7 @@ def build_quarantine(df: DataFrame) -> DataFrame:
 
     # Toutes les occurrences de claim_id dupliqués
     dup_ids = (
-        df
-        .groupBy("claim_id")
+        df.groupBy("claim_id")
         .agg(F.count("*").alias("_cnt"))
         .filter(F.col("_cnt") > 1)
         .select("claim_id")
@@ -139,14 +135,14 @@ def build_quarantine(df: DataFrame) -> DataFrame:
     df_quarantine = df_quarantine.withColumn(
         "rejection_reason",
         F.when(F.col("claim_id").isNull(), F.lit("missing_claim_id"))
-         .when(
-             F.col("claim_amount").isNull()
-             | (F.col("claim_amount") <= AMOUNT_MIN)
-             | (F.col("claim_amount") >= AMOUNT_MAX),
-             F.lit("invalid_amount"),
-         )
-         .when(F.col("incident_date").isNull(), F.lit("missing_date"))
-         .otherwise(F.lit("duplicate_claim_id")),
+        .when(
+            F.col("claim_amount").isNull()
+            | (F.col("claim_amount") <= AMOUNT_MIN)
+            | (F.col("claim_amount") >= AMOUNT_MAX),
+            F.lit("invalid_amount"),
+        )
+        .when(F.col("incident_date").isNull(), F.lit("missing_date"))
+        .otherwise(F.lit("duplicate_claim_id")),
     )
 
     return df_quarantine
@@ -156,7 +152,7 @@ def write_silver(
     spark: SparkSession,
     df_clean: DataFrame,
     df_quarantine: DataFrame,
-    catalog: str = "data_quality",
+    catalog: str = "trusted_claims",
 ) -> None:
     """
     Écrit les DataFrames Silver dans Unity Catalog et applique les tags UC (idempotent).
@@ -168,17 +164,16 @@ def write_silver(
         catalog       : Nom du catalogue Unity Catalog
     """
     table_configs = [
-        (df_clean,      "claims_cleaned",    _UC_TAGS_CLEANED),
+        (df_clean, "claims_cleaned", _UC_TAGS_CLEANED),
         (df_quarantine, "claims_quarantine", _UC_TAGS_QUARANTINE),
     ]
     for df_out, table_name, tags in table_configs:
         table_fqn = f"{catalog}.claims_silver.{table_name}"
         (
-            df_out.write
-                  .format("delta")
-                  .mode("overwrite")
-                  .option("overwriteSchema", "true")
-                  .saveAsTable(table_fqn)
+            df_out.write.format("delta")
+            .mode("overwrite")
+            .option("overwriteSchema", "true")
+            .saveAsTable(table_fqn)
         )
         apply_uc_tags(spark, table_fqn, tags)
         logger.info("Silver table écrite et taguée : %s", table_fqn)
@@ -186,7 +181,7 @@ def write_silver(
 
 def run(
     spark: SparkSession,
-    catalog: str = "data_quality",
+    catalog: str = "trusted_claims",
 ) -> tuple[DataFrame, DataFrame]:
     """
     Point d'entrée du pipeline Silver – Claims.
@@ -199,8 +194,8 @@ def run(
         Tuple (df_clean, df_quarantine)
     """
     logger.info("Démarrage pipeline Silver – Claims (catalog=%s)", catalog)
-    df_bronze     = spark.table(f"{catalog}.claims_bronze.claims_raw")
-    df_clean      = clean_claims(df_bronze)
+    df_bronze = spark.table(f"{catalog}.claims_bronze.claims_raw")
+    df_clean = clean_claims(df_bronze)
     df_quarantine = build_quarantine(df_bronze)
     write_silver(spark, df_clean, df_quarantine, catalog)
     logger.info("Pipeline Silver terminé")

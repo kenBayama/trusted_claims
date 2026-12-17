@@ -10,6 +10,7 @@ Tags UC         : owner=data-engineering, domain=claims, layer=gold, sensitivity
 SLA             : T+1 (données disponibles le lendemain de l'incident)
 Owner           : data-engineering
 """
+
 from __future__ import annotations
 
 import logging
@@ -23,25 +24,25 @@ logger = logging.getLogger(__name__)
 
 # Tags Unity Catalog (standards.md §6)
 _UC_TAGS_PROVISIONS = {
-    "owner":       "data-engineering",
-    "domain":      "claims",
-    "layer":       "gold",
+    "owner": "data-engineering",
+    "domain": "claims",
+    "layer": "gold",
     "sensitivity": "confidential",
-    "sla":         "T+1",
+    "sla": "T+1",
 }
 _UC_TAGS_DAILY = {
-    "owner":       "data-engineering",
-    "domain":      "claims",
-    "layer":       "gold",
+    "owner": "data-engineering",
+    "domain": "claims",
+    "layer": "gold",
     "sensitivity": "confidential",
-    "sla":         "T+1",
+    "sla": "T+1",
 }
 _UC_TAGS_SNAPSHOT = {
-    "owner":       "data-engineering",
-    "domain":      "claims",
-    "layer":       "gold",
+    "owner": "data-engineering",
+    "domain": "claims",
+    "layer": "gold",
     "sensitivity": "confidential",
-    "sla":         "T+1",
+    "sla": "T+1",
 }
 
 
@@ -56,8 +57,7 @@ def build_provisions(df: DataFrame) -> DataFrame:
         DataFrame Gold claims_provisions
     """
     return (
-        df
-        .groupBy("claim_type", "claim_status")
+        df.groupBy("claim_type", "claim_status")
         .agg(
             F.count("*").alias("claim_count"),
             F.sum("claim_amount").alias("total_amount"),
@@ -80,8 +80,7 @@ def build_daily_summary(df: DataFrame) -> DataFrame:
         DataFrame Gold claims_daily_summary
     """
     return (
-        df
-        .groupBy("incident_date", "claim_type")
+        df.groupBy("incident_date", "claim_type")
         .agg(
             F.count("*").alias("claim_count"),
             F.sum("claim_amount").alias("total_amount"),
@@ -101,8 +100,7 @@ def build_open_claims_snapshot(df: DataFrame) -> DataFrame:
         DataFrame Gold open_claims_snapshot
     """
     return (
-        df
-        .filter(F.col("claim_status") == "open")
+        df.filter(F.col("claim_status") == "open")
         .select(
             "claim_id",
             "policy_id",
@@ -124,7 +122,7 @@ def write_gold(
     df_provisions: DataFrame,
     df_daily: DataFrame,
     df_snapshot: DataFrame,
-    catalog: str = "data_quality",
+    catalog: str = "trusted_claims",
 ) -> None:
     """
     Écrit les DataFrames Gold dans Unity Catalog et applique les tags UC (idempotent).
@@ -137,18 +135,17 @@ def write_gold(
         catalog       : Nom du catalogue Unity Catalog
     """
     table_configs = [
-        (df_provisions, "claims_provisions",   _UC_TAGS_PROVISIONS),
-        (df_daily,      "claims_daily_summary", _UC_TAGS_DAILY),
-        (df_snapshot,   "open_claims_snapshot", _UC_TAGS_SNAPSHOT),
+        (df_provisions, "claims_provisions", _UC_TAGS_PROVISIONS),
+        (df_daily, "claims_daily_summary", _UC_TAGS_DAILY),
+        (df_snapshot, "open_claims_snapshot", _UC_TAGS_SNAPSHOT),
     ]
     for df_out, table_name, tags in table_configs:
         table_fqn = f"{catalog}.claims_gold.{table_name}"
         (
-            df_out.write
-                  .format("delta")
-                  .mode("overwrite")
-                  .option("overwriteSchema", "true")
-                  .saveAsTable(table_fqn)
+            df_out.write.format("delta")
+            .mode("overwrite")
+            .option("overwriteSchema", "true")
+            .saveAsTable(table_fqn)
         )
         apply_uc_tags(spark, table_fqn, tags)
         logger.info("Gold table écrite et taguée : %s", table_fqn)
@@ -156,7 +153,7 @@ def write_gold(
 
 def run(
     spark: SparkSession,
-    catalog: str = "data_quality",
+    catalog: str = "trusted_claims",
 ) -> tuple[DataFrame, DataFrame, DataFrame]:
     """
     Point d'entrée du pipeline Gold – Claims.
@@ -169,10 +166,10 @@ def run(
         Tuple (df_provisions, df_daily, df_snapshot)
     """
     logger.info("Démarrage pipeline Gold – Claims (catalog=%s)", catalog)
-    df_silver     = spark.table(f"{catalog}.claims_silver.claims_cleaned")
+    df_silver = spark.table(f"{catalog}.claims_silver.claims_cleaned")
     df_provisions = build_provisions(df_silver)
-    df_daily      = build_daily_summary(df_silver)
-    df_snapshot   = build_open_claims_snapshot(df_silver)
+    df_daily = build_daily_summary(df_silver)
+    df_snapshot = build_open_claims_snapshot(df_silver)
     write_gold(spark, df_provisions, df_daily, df_snapshot, catalog)
     logger.info("Pipeline Gold terminé")
     return df_provisions, df_daily, df_snapshot

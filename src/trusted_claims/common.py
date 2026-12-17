@@ -5,6 +5,7 @@ Helpers partagés entre toutes les couches : tags Unity Catalog, logging.
 Ces fonctions sont utilisées par bronze, silver et gold pour garantir
 une gouvernance uniforme (standards.md §6).
 """
+
 from __future__ import annotations
 
 import logging
@@ -33,7 +34,7 @@ def apply_uc_tags(
         tags            : Dictionnaire {clé: valeur} des tags UC à appliquer
 
     Example:
-        >>> apply_uc_tags(spark, "data_quality.bronze_claims.claims_raw", {
+        >>> apply_uc_tags(spark, "trusted_claims.claims_bronze.claims_raw", {
         ...     "owner": "data-engineering",
         ...     "domain": "claims",
         ...     "layer": "bronze",
