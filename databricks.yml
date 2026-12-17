@@ -10,7 +10,7 @@ variables:
     default: dev
   catalog:
     description: Unity Catalog target catalog
-    default: data_quality
+    default: trusted_claims
   warehouse_id:
     description: SQL Warehouse ID (Serverless)
     default: ""
@@ -23,7 +23,7 @@ targets:
       host: https://dbc-9c292961-966e.cloud.databricks.com/
     variables:
       env: dev
-      catalog: data_quality
+      catalog: trusted_claims
 
   prod:
     mode: production
@@ -31,7 +31,7 @@ targets:
       host: https://dbc-9c292961-966e.cloud.databricks.com/
     variables:
       env: prod
-      catalog: data_quality_prod
+      catalog: trusted_claims_prod
 
 # Resources (jobs, pipelines...) will be added in resources/
 include:

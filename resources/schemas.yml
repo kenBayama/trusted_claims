@@ -4,7 +4,7 @@
 # PAS dans les notebooks ou les pipelines (standards.md §1 §7).
 #
 # Déploiement : databricks bundle deploy
-# Catalogue cible : défini par la variable ${var.catalog} (dev=data_quality, prod=data_quality_prod)
+# Catalogue cible : défini par la variable ${var.catalog} (dev=trusted_claims, prod=trusted_claims_prod)
 
 resources:
   schemas:

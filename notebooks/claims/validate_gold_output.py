@@ -12,7 +12,7 @@
 # COMMAND ----------
 
 dbutils.widgets.text("pipeline_run_id", "", "Pipeline Run ID")
-dbutils.widgets.text("catalog",         "data_quality", "Catalog")
+dbutils.widgets.text("catalog",         "trusted_claims", "Catalog")
 
 pipeline_run_id = dbutils.widgets.get("pipeline_run_id")
 catalog         = dbutils.widgets.get("catalog")
