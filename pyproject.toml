@@ -1,6 +1,8 @@
 [build-system]
-requires      = ["setuptools>=72", "wheel"]
-build-backend = "setuptools.backends.legacy:build"
+
+
+requires      = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
 
 # ---------------------------------------------------------------------------
 # Package metadata (PEP 621)
@@ -117,4 +119,5 @@ testpaths    = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
+pythonpath   = ["src"]           
 addopts      = "-v --tb=short --cov=src/trusted_claims --cov-report=term-missing"
