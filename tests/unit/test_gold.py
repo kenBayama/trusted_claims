@@ -2,12 +2,11 @@
 Tests unitaires -- gold.py
 Couvre : build_provisions, build_daily_summary, build_open_claims_snapshot.
 """
+
 from __future__ import annotations
 
 from datetime import date
 
-import pytest
-from pyspark.sql import SparkSession
 from pyspark.sql.types import (
     DateType,
     DoubleType,
@@ -26,19 +25,22 @@ from trusted_claims.claims.gold import (
 # Schema Silver (entree des fonctions Gold)
 # ---------------------------------------------------------------------------
 
-SILVER_SCHEMA = StructType([
-    StructField("claim_id",      StringType(), True),
-    StructField("policy_id",     StringType(), True),
-    StructField("incident_date", DateType(),   True),
-    StructField("report_date",   DateType(),   True),
-    StructField("claim_amount",  DoubleType(), True),
-    StructField("claim_status",  StringType(), True),
-    StructField("claim_type",    StringType(), True),
-    StructField("customer_id",   StringType(), True),
-])
+SILVER_SCHEMA = StructType(
+    [
+        StructField("claim_id", StringType(), True),
+        StructField("policy_id", StringType(), True),
+        StructField("incident_date", DateType(), True),
+        StructField("report_date", DateType(), True),
+        StructField("claim_amount", DoubleType(), True),
+        StructField("claim_status", StringType(), True),
+        StructField("claim_type", StringType(), True),
+        StructField("customer_id", StringType(), True),
+    ]
+)
 
 
 def make_silver_row(
+    *,
     claim_id="CLM001",
     policy_id="POL1234",
     incident_date=date(2024, 1, 15),
@@ -48,22 +50,36 @@ def make_silver_row(
     claim_type="auto",
     customer_id="CUST12345",
 ):
-    return (claim_id, policy_id, incident_date, report_date,
-            claim_amount, claim_status, claim_type, customer_id)
+    return (
+        claim_id,
+        policy_id,
+        incident_date,
+        report_date,
+        claim_amount,
+        claim_status,
+        claim_type,
+        customer_id,
+    )
 
 
 # ---------------------------------------------------------------------------
 # build_provisions
 # ---------------------------------------------------------------------------
 
+
 class TestBuildProvisions:
     def test_output_columns_present(self, spark):
         df = spark.createDataFrame([make_silver_row()], SILVER_SCHEMA)
         result = build_provisions(df)
         expected_cols = {
-            "claim_type", "claim_status", "claim_count",
-            "total_amount", "avg_amount", "first_incident",
-            "last_incident", "gold_load_timestamp",
+            "claim_type",
+            "claim_status",
+            "claim_count",
+            "total_amount",
+            "avg_amount",
+            "first_incident",
+            "last_incident",
+            "gold_load_timestamp",
         }
         assert expected_cols.issubset(set(result.columns))
 
@@ -80,10 +96,12 @@ class TestBuildProvisions:
 
     def test_total_amount_correct(self, spark):
         rows = [
-            make_silver_row(claim_id="CLM001", claim_amount=1000.0,
-                            claim_type="auto", claim_status="open"),
-            make_silver_row(claim_id="CLM002", claim_amount=2000.0,
-                            claim_type="auto", claim_status="open"),
+            make_silver_row(
+                claim_id="CLM001", claim_amount=1000.0, claim_type="auto", claim_status="open"
+            ),
+            make_silver_row(
+                claim_id="CLM002", claim_amount=2000.0, claim_type="auto", claim_status="open"
+            ),
         ]
         df = spark.createDataFrame(rows, SILVER_SCHEMA)
         result = build_provisions(df).filter("claim_type = 'auto' AND claim_status = 'open'")
@@ -103,24 +121,25 @@ class TestBuildProvisions:
 # build_daily_summary
 # ---------------------------------------------------------------------------
 
+
 class TestBuildDailySummary:
     def test_output_columns_present(self, spark):
         df = spark.createDataFrame([make_silver_row()], SILVER_SCHEMA)
         result = build_daily_summary(df)
         expected_cols = {
-            "incident_date", "claim_type", "claim_count",
-            "total_amount", "gold_load_timestamp",
+            "incident_date",
+            "claim_type",
+            "claim_count",
+            "total_amount",
+            "gold_load_timestamp",
         }
         assert expected_cols.issubset(set(result.columns))
 
     def test_groups_by_date_and_type(self, spark):
         rows = [
-            make_silver_row(claim_id="CLM001",
-                            incident_date=date(2024, 1, 1), claim_type="auto"),
-            make_silver_row(claim_id="CLM002",
-                            incident_date=date(2024, 1, 1), claim_type="auto"),
-            make_silver_row(claim_id="CLM003",
-                            incident_date=date(2024, 1, 2), claim_type="auto"),
+            make_silver_row(claim_id="CLM001", incident_date=date(2024, 1, 1), claim_type="auto"),
+            make_silver_row(claim_id="CLM002", incident_date=date(2024, 1, 1), claim_type="auto"),
+            make_silver_row(claim_id="CLM003", incident_date=date(2024, 1, 2), claim_type="auto"),
         ]
         df = spark.createDataFrame(rows, SILVER_SCHEMA)
         result = build_daily_summary(df)
@@ -140,6 +159,7 @@ class TestBuildDailySummary:
 # build_open_claims_snapshot
 # ---------------------------------------------------------------------------
 
+
 class TestBuildOpenClaimsSnapshot:
     def test_only_open_claims_returned(self, spark):
         rows = [
@@ -153,9 +173,7 @@ class TestBuildOpenClaimsSnapshot:
         assert result.collect()[0]["claim_id"] == "CLM001"
 
     def test_days_since_incident_column_present(self, spark):
-        df = spark.createDataFrame(
-            [make_silver_row(claim_status="open")], SILVER_SCHEMA
-        )
+        df = spark.createDataFrame([make_silver_row(claim_status="open")], SILVER_SCHEMA)
         result = build_open_claims_snapshot(df)
         assert "days_since_incident" in result.columns
 
@@ -168,9 +186,7 @@ class TestBuildOpenClaimsSnapshot:
         assert result.collect()[0]["days_since_incident"] >= 0
 
     def test_snapshot_timestamp_not_null(self, spark):
-        df = spark.createDataFrame(
-            [make_silver_row(claim_status="open")], SILVER_SCHEMA
-        )
+        df = spark.createDataFrame([make_silver_row(claim_status="open")], SILVER_SCHEMA)
         result = build_open_claims_snapshot(df)
         assert result.filter("snapshot_timestamp IS NULL").count() == 0
 
@@ -183,13 +199,16 @@ class TestBuildOpenClaimsSnapshot:
         assert build_open_claims_snapshot(df).count() == 0
 
     def test_output_columns_present(self, spark):
-        df = spark.createDataFrame(
-            [make_silver_row(claim_status="open")], SILVER_SCHEMA
-        )
+        df = spark.createDataFrame([make_silver_row(claim_status="open")], SILVER_SCHEMA)
         result = build_open_claims_snapshot(df)
         expected_cols = {
-            "claim_id", "policy_id", "claim_type", "claim_amount",
-            "incident_date", "report_date",
-            "days_since_incident", "snapshot_timestamp",
+            "claim_id",
+            "policy_id",
+            "claim_type",
+            "claim_amount",
+            "incident_date",
+            "report_date",
+            "days_since_incident",
+            "snapshot_timestamp",
         }
         assert expected_cols.issubset(set(result.columns))

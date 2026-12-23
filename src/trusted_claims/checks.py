@@ -4,21 +4,31 @@ Fonctions appelees depuis les notebooks de pipeline (jamais de logique metier ic
 
 Standards : standards.md S2 (DAG pre/gate/post) et S5 (signatures checks.py)
 """
+
 from __future__ import annotations
 
+from datetime import UTC, datetime
 import json
 import logging
-from datetime import datetime, timezone
+from typing import Any
 
 from pyspark.sql import SparkSession
 
 logger = logging.getLogger(__name__)
 
 
-def _log(level: str, event: str, pipeline_run_id: str, **kwargs) -> None:
+def _active_spark() -> SparkSession:
+    """Retourne la SparkSession active ou leve une erreur explicite."""
+    spark = SparkSession.getActiveSession()
+    if spark is None:
+        raise RuntimeError("Aucune SparkSession active")
+    return spark
+
+
+def _log(level: str, event: str, pipeline_run_id: str, **kwargs: Any) -> None:
     """Emetteur de log JSON structure (standards.md S5)."""
     record = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "level": level,
         "event": event,
         "pipeline_run_id": pipeline_run_id,
@@ -30,6 +40,7 @@ def _log(level: str, event: str, pipeline_run_id: str, **kwargs) -> None:
 # ---------------------------------------------------------------------------
 # Pre tasks
 # ---------------------------------------------------------------------------
+
 
 def check_source(
     domain: str,
@@ -50,7 +61,7 @@ def check_source(
     Raises:
         RuntimeError : si la table Bronze est vide ou inaccessible
     """
-    spark = SparkSession.getActiveSession()
+    spark = _active_spark()
     table = f"{catalog}.{domain}_bronze.{domain}_raw"
     _log("INFO", "check_source.start", pipeline_run_id, domain=domain, table=table)
     try:
@@ -84,7 +95,7 @@ def validate_infra(
     Raises:
         RuntimeError : si un schema est manquant
     """
-    spark = SparkSession.getActiveSession()
+    spark = _active_spark()
     schemas = [f"{domain}_bronze", f"{domain}_silver", f"{domain}_gold"]
     _log("INFO", "validate_infra.start", pipeline_run_id, domain=domain, env=env, schemas=schemas)
 
@@ -106,7 +117,9 @@ def validate_infra(
 # Gate task -- Classical Bronze -> Silver uniquement
 # ---------------------------------------------------------------------------
 
+
 def validate_counts(
+    *,
     domain: str,
     catalog: str,
     bronze_table: str,
@@ -131,21 +144,26 @@ def validate_counts(
     Raises:
         ValueError : si bronze != silver + quarantine (hors tolerance)
     """
-    spark = SparkSession.getActiveSession()
+    spark = _active_spark()
     _log("INFO", "validate_counts.start", pipeline_run_id, domain=domain)
 
-    n_bronze     = spark.table(bronze_table).count()
-    n_silver     = spark.table(silver_table).count()
+    n_bronze = spark.table(bronze_table).count()
+    n_silver = spark.table(silver_table).count()
     n_quarantine = spark.table(quarantine_table).count()
-    n_expected   = n_silver + n_quarantine
-    delta        = abs(n_bronze - n_expected)
-    allowed      = int(n_bronze * tolerance)
+    n_expected = n_silver + n_quarantine
+    delta = abs(n_bronze - n_expected)
+    allowed = int(n_bronze * tolerance)
 
     _log(
-        "INFO", "validate_counts.counts", pipeline_run_id,
+        "INFO",
+        "validate_counts.counts",
+        pipeline_run_id,
         domain=domain,
-        bronze=n_bronze, silver=n_silver, quarantine=n_quarantine,
-        delta=delta, tolerance=tolerance,
+        bronze=n_bronze,
+        silver=n_silver,
+        quarantine=n_quarantine,
+        delta=delta,
+        tolerance=tolerance,
     )
 
     if delta > allowed:
@@ -163,6 +181,7 @@ def validate_counts(
 # ---------------------------------------------------------------------------
 # Post task -- Gold (Classical)
 # ---------------------------------------------------------------------------
+
 
 def validate_gold_quality(
     domain: str,
@@ -192,7 +211,7 @@ def validate_gold_quality(
     Raises:
         ValueError : si un controle echoue
     """
-    spark = SparkSession.getActiveSession()
+    spark = _active_spark()
     _log("INFO", "validate_gold_quality.start", pipeline_run_id, domain=domain, table=table)
     df = spark.table(table)
     n_rows = df.count()
@@ -226,12 +245,20 @@ def validate_gold_quality(
         _log("ERROR", "validate_gold_quality.failed", pipeline_run_id, failures=failures)
         raise ValueError(f"Controles Gold echoues sur {table} : {failures}")
 
-    _log("INFO", "validate_gold_quality.ok", pipeline_run_id, domain=domain, table=table, row_count=n_rows)
+    _log(
+        "INFO",
+        "validate_gold_quality.ok",
+        pipeline_run_id,
+        domain=domain,
+        table=table,
+        row_count=n_rows,
+    )
 
 
 # ---------------------------------------------------------------------------
 # Post task -- DLT (Phase 4+)
 # ---------------------------------------------------------------------------
+
 
 def validate_dlt_output(
     pipeline_id: str,
@@ -253,16 +280,12 @@ def validate_dlt_output(
     Raises:
         RuntimeError : si des evenements ERROR sont detectes dans l'event log
     """
-    spark = SparkSession.getActiveSession()
+    spark = _active_spark()
     _log("INFO", "validate_dlt_output.start", pipeline_run_id, pipeline_id=pipeline_id)
 
     event_log_table = f"{catalog}.{schema}.{pipeline_id}_event_log"
     try:
-        errors = (
-            spark.table(event_log_table)
-            .filter("level = 'ERROR'")
-            .count()
-        )
+        errors = spark.table(event_log_table).filter("level = 'ERROR'").count()
     except Exception as exc:
         _log("WARNING", "validate_dlt_output.no_event_log", pipeline_run_id, error=str(exc))
         return
@@ -277,6 +300,7 @@ def validate_dlt_output(
 # ---------------------------------------------------------------------------
 # Post task -- Notification SLA (run_if: ALL_DONE obligatoire cote Workflow)
 # ---------------------------------------------------------------------------
+
 
 def notify_sla(
     domain: str,

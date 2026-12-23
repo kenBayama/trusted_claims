@@ -94,11 +94,11 @@ def generate_synthetic_claims(
         incident_dt = datetime(2024, 1, 1) + timedelta(days=random.randint(0, 600))
         report_dt = incident_dt + timedelta(days=random.randint(0, 30))
 
-        claim_amount = round(random.uniform(100, 50000), 2)
+        claim_amount: float | None = round(random.uniform(100, 50000), 2)
         if i % 30 == 0:
             claim_amount = None  # montant null
         elif i % 40 == 0:
-            claim_amount = -abs(claim_amount)  # montant négatif
+            claim_amount = -abs(claim_amount or 0.0)  # montant négatif
         elif i % 7 == 0:
             claim_amount = 999_999.99  # montant aberrant (hors seuil métier)
 

@@ -4,14 +4,11 @@ Couvre : _filter_valid, _filter_invalid, _standardize_fields, _deduplicate,
          clean_claims, build_quarantine.
 Pas de SparkSession reelle : utilise chispa pour les assertions DataFrame.
 """
+
 from __future__ import annotations
 
 from datetime import datetime
 
-import pytest
-from chispa.dataframe_comparer import assert_df_equality
-from pyspark.sql import SparkSession
-from pyspark.sql import functions as F
 from pyspark.sql.types import (
     DoubleType,
     StringType,
@@ -22,7 +19,6 @@ from pyspark.sql.types import (
 
 from trusted_claims.claims.silver import (
     AMOUNT_MAX,
-    AMOUNT_MIN,
     _deduplicate,
     _filter_invalid,
     _filter_valid,
@@ -35,21 +31,24 @@ from trusted_claims.claims.silver import (
 # Schema de base pour les tests
 # ---------------------------------------------------------------------------
 
-RAW_SCHEMA = StructType([
-    StructField("claim_id",            StringType(),   True),
-    StructField("policy_id",           StringType(),   True),
-    StructField("incident_date",       StringType(),   True),
-    StructField("report_date",         StringType(),   True),
-    StructField("claim_amount",        DoubleType(),   True),
-    StructField("claim_status",        StringType(),   True),
-    StructField("claim_type",          StringType(),   True),
-    StructField("customer_id",         StringType(),   True),
-    StructField("ingestion_timestamp", TimestampType(),True),
-    StructField("source_file",         StringType(),   True),
-])
+RAW_SCHEMA = StructType(
+    [
+        StructField("claim_id", StringType(), True),
+        StructField("policy_id", StringType(), True),
+        StructField("incident_date", StringType(), True),
+        StructField("report_date", StringType(), True),
+        StructField("claim_amount", DoubleType(), True),
+        StructField("claim_status", StringType(), True),
+        StructField("claim_type", StringType(), True),
+        StructField("customer_id", StringType(), True),
+        StructField("ingestion_timestamp", TimestampType(), True),
+        StructField("source_file", StringType(), True),
+    ]
+)
 
 
 def make_row(
+    *,
     claim_id="CLM001",
     policy_id="POL1234",
     incident_date="2024-01-15",
@@ -62,15 +61,23 @@ def make_row(
     source_file="synthetic_v1",
 ):
     return (
-        claim_id, policy_id, incident_date, report_date,
-        claim_amount, claim_status, claim_type, customer_id,
-        ingestion_timestamp, source_file,
+        claim_id,
+        policy_id,
+        incident_date,
+        report_date,
+        claim_amount,
+        claim_status,
+        claim_type,
+        customer_id,
+        ingestion_timestamp,
+        source_file,
     )
 
 
 # ---------------------------------------------------------------------------
 # _filter_valid
 # ---------------------------------------------------------------------------
+
 
 class TestFilterValid:
     def test_valid_row_passes(self, spark):
@@ -110,6 +117,7 @@ class TestFilterValid:
 # _filter_invalid
 # ---------------------------------------------------------------------------
 
+
 class TestFilterInvalid:
     def test_valid_row_not_in_invalid(self, spark):
         df = spark.createDataFrame([make_row()], RAW_SCHEMA)
@@ -127,6 +135,7 @@ class TestFilterInvalid:
 # ---------------------------------------------------------------------------
 # _standardize_fields
 # ---------------------------------------------------------------------------
+
 
 class TestStandardizeFields:
     def test_status_lowercased_and_trimmed(self, spark):
@@ -156,6 +165,7 @@ class TestStandardizeFields:
 # _deduplicate
 # ---------------------------------------------------------------------------
 
+
 class TestDeduplicate:
     def test_single_row_unchanged(self, spark):
         df = spark.createDataFrame([make_row()], RAW_SCHEMA)
@@ -163,10 +173,16 @@ class TestDeduplicate:
 
     def test_keeps_most_recent_on_duplicate(self, spark):
         rows = [
-            make_row(claim_id="CLM001", claim_amount=1000.0,
-                     ingestion_timestamp=datetime(2024, 1, 1, 10, 0, 0)),
-            make_row(claim_id="CLM001", claim_amount=2000.0,
-                     ingestion_timestamp=datetime(2024, 1, 1, 12, 0, 0)),
+            make_row(
+                claim_id="CLM001",
+                claim_amount=1000.0,
+                ingestion_timestamp=datetime(2024, 1, 1, 10, 0, 0),
+            ),
+            make_row(
+                claim_id="CLM001",
+                claim_amount=2000.0,
+                ingestion_timestamp=datetime(2024, 1, 1, 12, 0, 0),
+            ),
         ]
         df = spark.createDataFrame(rows, RAW_SCHEMA)
         result = _deduplicate(df)
@@ -182,6 +198,7 @@ class TestDeduplicate:
 # ---------------------------------------------------------------------------
 # build_quarantine
 # ---------------------------------------------------------------------------
+
 
 class TestBuildQuarantine:
     def test_valid_row_not_quarantined(self, spark):
@@ -224,6 +241,7 @@ class TestBuildQuarantine:
 # clean_claims -- integration des fonctions
 # ---------------------------------------------------------------------------
 
+
 class TestCleanClaims:
     def test_valid_rows_pass_through(self, spark):
         rows = [make_row(claim_id=f"CLM{i:03d}") for i in range(5)]
@@ -232,7 +250,7 @@ class TestCleanClaims:
 
     def test_invalid_rows_excluded(self, spark):
         rows = [
-            make_row(claim_id="CLM001"),           # valide
+            make_row(claim_id="CLM001"),  # valide
             make_row(claim_id="CLM002", claim_amount=None),  # invalide
             make_row(claim_id="CLM003", claim_amount=-1.0),  # invalide
         ]
@@ -252,7 +270,7 @@ class TestCleanClaims:
             make_row(claim_id="CLM003", claim_amount=-1.0),
         ]
         df = spark.createDataFrame(rows, RAW_SCHEMA)
-        n_input      = df.count()
-        n_clean      = clean_claims(df).count()
+        n_input = df.count()
+        n_clean = clean_claims(df).count()
         n_quarantine = build_quarantine(df).count()
         assert n_input == n_clean + n_quarantine

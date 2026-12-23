@@ -1,15 +1,16 @@
 """Fixtures pytest partagees : une seule SparkSession locale pour tout le run."""
+
 from __future__ import annotations
 
+from collections.abc import Iterator
 import os
 import sys
-from collections.abc import Iterator
 from typing import Any
 
 import pandas as pd
-import pytest
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.types import StructType
+import pytest
 
 # Sous Windows, Spark doit lancer ses workers avec le meme interpreteur que
 # pytest (celui du venv), sinon le worker ne se reconnecte pas au driver.
