@@ -7,15 +7,13 @@
 
 # COMMAND ----------
 
-%pip install -e /Workspace/Repos/${user}/Trusted_Claims --quiet
-
-# COMMAND ----------
-
 dbutils.widgets.text("pipeline_run_id", "", "Pipeline Run ID")
 dbutils.widgets.text("catalog",         "trusted_claims", "Catalog")
+dbutils.widgets.text("gold_schema",     "claims_gold",   "Schema Gold")
 
 pipeline_run_id = dbutils.widgets.get("pipeline_run_id")
 catalog         = dbutils.widgets.get("catalog")
+gold_schema     = dbutils.widgets.get("gold_schema")
 
 # COMMAND ----------
 
@@ -28,7 +26,7 @@ from trusted_claims.checks import validate_gold_quality
 validate_gold_quality(
     domain="claims",
     catalog=catalog,
-    table=f"{catalog}.claims_gold.claims_provisions",
+    table=f"{catalog}.{gold_schema}.claims_provisions",
     checks=[
         {"min_rows": 1},
         {"column": "claim_count",  "not_null": True, "min_val": 0},
@@ -42,7 +40,7 @@ validate_gold_quality(
 validate_gold_quality(
     domain="claims",
     catalog=catalog,
-    table=f"{catalog}.claims_gold.claims_daily_summary",
+    table=f"{catalog}.{gold_schema}.claims_daily_summary",
     checks=[
         {"min_rows": 1},
         {"column": "claim_count",  "not_null": True, "min_val": 0},

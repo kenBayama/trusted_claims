@@ -153,6 +153,7 @@ def write_silver(
     df_clean: DataFrame,
     df_quarantine: DataFrame,
     catalog: str = "trusted_claims",
+    silver_schema: str = "claims_silver",
 ) -> None:
     """
     Écrit les DataFrames Silver dans Unity Catalog et applique les tags UC (idempotent).
@@ -162,13 +163,14 @@ def write_silver(
         df_clean      : DataFrame nettoyé → silver_claims.claims_cleaned
         df_quarantine : DataFrame de quarantaine → silver_claims.claims_quarantine
         catalog       : Nom du catalogue Unity Catalog
+        silver_schema : Nom du schéma Silver
     """
     table_configs = [
         (df_clean, "claims_cleaned", _UC_TAGS_CLEANED),
         (df_quarantine, "claims_quarantine", _UC_TAGS_QUARANTINE),
     ]
     for df_out, table_name, tags in table_configs:
-        table_fqn = f"{catalog}.claims_silver.{table_name}"
+        table_fqn = f"{catalog}.{silver_schema}.{table_name}"
         (
             df_out.write.format("delta")
             .mode("overwrite")
@@ -182,6 +184,8 @@ def write_silver(
 def run(
     spark: SparkSession,
     catalog: str = "trusted_claims",
+    bronze_schema: str = "claims_bronze",
+    silver_schema: str = "claims_silver",
 ) -> tuple[DataFrame, DataFrame]:
     """
     Point d'entrée du pipeline Silver – Claims.
@@ -189,14 +193,16 @@ def run(
     Args:
         spark   : SparkSession active
         catalog : Nom du catalogue Unity Catalog
+        bronze_schema : Nom du schéma Bronze (source)
+        silver_schema : Nom du schéma Silver (cible)
 
     Returns:
         Tuple (df_clean, df_quarantine)
     """
     logger.info("Démarrage pipeline Silver – Claims (catalog=%s)", catalog)
-    df_bronze = spark.table(f"{catalog}.claims_bronze.claims_raw")
+    df_bronze = spark.table(f"{catalog}.{bronze_schema}.claims_raw")
     df_clean = clean_claims(df_bronze)
     df_quarantine = build_quarantine(df_bronze)
-    write_silver(spark, df_clean, df_quarantine, catalog)
+    write_silver(spark, df_clean, df_quarantine, catalog, silver_schema)
     logger.info("Pipeline Silver terminé")
     return df_clean, df_quarantine

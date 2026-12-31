@@ -122,7 +122,9 @@ def write_gold(
     df_provisions: DataFrame,
     df_daily: DataFrame,
     df_snapshot: DataFrame,
+    *,
     catalog: str = "trusted_claims",
+    gold_schema: str = "claims_gold",
 ) -> None:
     """
     Écrit les DataFrames Gold dans Unity Catalog et applique les tags UC (idempotent).
@@ -133,6 +135,7 @@ def write_gold(
         df_daily      : DataFrame synthèse quotidienne → gold_claims.claims_daily_summary
         df_snapshot   : DataFrame sinistres ouverts   → gold_claims.open_claims_snapshot
         catalog       : Nom du catalogue Unity Catalog
+        gold_schema   : Nom du schéma Gold
     """
     table_configs = [
         (df_provisions, "claims_provisions", _UC_TAGS_PROVISIONS),
@@ -140,7 +143,7 @@ def write_gold(
         (df_snapshot, "open_claims_snapshot", _UC_TAGS_SNAPSHOT),
     ]
     for df_out, table_name, tags in table_configs:
-        table_fqn = f"{catalog}.claims_gold.{table_name}"
+        table_fqn = f"{catalog}.{gold_schema}.{table_name}"
         (
             df_out.write.format("delta")
             .mode("overwrite")
@@ -154,6 +157,8 @@ def write_gold(
 def run(
     spark: SparkSession,
     catalog: str = "trusted_claims",
+    silver_schema: str = "claims_silver",
+    gold_schema: str = "claims_gold",
 ) -> tuple[DataFrame, DataFrame, DataFrame]:
     """
     Point d'entrée du pipeline Gold – Claims.
@@ -161,15 +166,24 @@ def run(
     Args:
         spark   : SparkSession active
         catalog : Nom du catalogue Unity Catalog
+        silver_schema : Nom du schéma Silver (source)
+        gold_schema : Nom du schéma Gold (cible)
 
     Returns:
         Tuple (df_provisions, df_daily, df_snapshot)
     """
     logger.info("Démarrage pipeline Gold – Claims (catalog=%s)", catalog)
-    df_silver = spark.table(f"{catalog}.claims_silver.claims_cleaned")
+    df_silver = spark.table(f"{catalog}.{silver_schema}.claims_cleaned")
     df_provisions = build_provisions(df_silver)
     df_daily = build_daily_summary(df_silver)
     df_snapshot = build_open_claims_snapshot(df_silver)
-    write_gold(spark, df_provisions, df_daily, df_snapshot, catalog)
+    write_gold(
+        spark,
+        df_provisions,
+        df_daily,
+        df_snapshot,
+        catalog=catalog,
+        gold_schema=gold_schema,
+    )
     logger.info("Pipeline Gold terminé")
     return df_provisions, df_daily, df_snapshot

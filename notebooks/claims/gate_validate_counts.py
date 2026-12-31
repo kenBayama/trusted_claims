@@ -7,15 +7,15 @@
 
 # COMMAND ----------
 
-%pip install -e /Workspace/Repos/${user}/Trusted_Claims --quiet
-
-# COMMAND ----------
-
 dbutils.widgets.text("pipeline_run_id", "", "Pipeline Run ID")
 dbutils.widgets.text("catalog",         "trusted_claims", "Catalog")
+dbutils.widgets.text("bronze_schema",   "claims_bronze", "Schema Bronze")
+dbutils.widgets.text("silver_schema",   "claims_silver", "Schema Silver")
 
 pipeline_run_id = dbutils.widgets.get("pipeline_run_id")
 catalog         = dbutils.widgets.get("catalog")
+bronze_schema   = dbutils.widgets.get("bronze_schema")
+silver_schema   = dbutils.widgets.get("silver_schema")
 
 # COMMAND ----------
 
@@ -27,8 +27,8 @@ from trusted_claims.checks import validate_counts
 validate_counts(
     domain="claims",
     catalog=catalog,
-    bronze_table=f"{catalog}.claims_bronze.claims_raw",
-    silver_table=f"{catalog}.claims_silver.claims_cleaned",
-    quarantine_table=f"{catalog}.claims_silver.claims_quarantine",
+    bronze_table=f"{catalog}.{bronze_schema}.claims_raw",
+    silver_table=f"{catalog}.{silver_schema}.claims_cleaned",
+    quarantine_table=f"{catalog}.{silver_schema}.claims_quarantine",
     pipeline_run_id=pipeline_run_id,
 )

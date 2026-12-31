@@ -8,15 +8,15 @@
 
 # COMMAND ----------
 
-%pip install -e /Workspace/Repos/${user}/Trusted_Claims --quiet
-
-# COMMAND ----------
-
 dbutils.widgets.text("pipeline_run_id", "", "Pipeline Run ID")
 dbutils.widgets.text("catalog",         "trusted_claims", "Catalog")
+dbutils.widgets.text("silver_schema",   "claims_silver", "Schema Silver")
+dbutils.widgets.text("gold_schema",     "claims_gold",   "Schema Gold")
 
 pipeline_run_id = dbutils.widgets.get("pipeline_run_id")
 catalog         = dbutils.widgets.get("catalog")
+silver_schema   = dbutils.widgets.get("silver_schema")
+gold_schema     = dbutils.widgets.get("gold_schema")
 
 # COMMAND ----------
 
@@ -27,11 +27,11 @@ from pyspark.sql import functions as F
 from trusted_claims.claims.gold import build_provisions, write_gold
 from trusted_claims.common import apply_uc_tags
 
-spark_table = f"{catalog}.claims_silver.claims_cleaned"
+spark_table = f"{catalog}.{silver_schema}.claims_cleaned"
 df_silver   = spark.table(spark_table)
 df_prov     = build_provisions(df_silver)
 
-table_fqn = f"{catalog}.claims_gold.claims_provisions"
+table_fqn = f"{catalog}.{gold_schema}.claims_provisions"
 (
     df_prov.write
            .format("delta")

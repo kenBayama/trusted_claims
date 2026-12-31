@@ -47,6 +47,7 @@ def check_source(
     catalog: str,
     volume_path: str,
     pipeline_run_id: str,
+    bronze_schema: str | None = None,
 ) -> None:
     """
     Pre task -- verifie que la source est accessible et non vide.
@@ -57,12 +58,13 @@ def check_source(
         catalog         : catalogue Unity Catalog
         volume_path     : chemin volume source (informatif Phase 2)
         pipeline_run_id : ID du run Databricks
+        bronze_schema   : schema Bronze (defaut : {domain}_bronze)
 
     Raises:
         RuntimeError : si la table Bronze est vide ou inaccessible
     """
     spark = _active_spark()
-    table = f"{catalog}.{domain}_bronze.{domain}_raw"
+    table = f"{catalog}.{bronze_schema or f'{domain}_bronze'}.{domain}_raw"
     _log("INFO", "check_source.start", pipeline_run_id, domain=domain, table=table)
     try:
         count = spark.table(table).count()
@@ -82,6 +84,7 @@ def validate_infra(
     catalog: str,
     env: str,
     pipeline_run_id: str,
+    schemas: list[str] | None = None,
 ) -> None:
     """
     Pre task -- verifie que les schemas UC existent et sont accessibles.
@@ -91,12 +94,13 @@ def validate_infra(
         catalog         : catalogue Unity Catalog
         env             : environnement ('dev' | 'staging' | 'prod')
         pipeline_run_id : ID du run Databricks
+        schemas         : schemas a verifier (defaut : {domain}_bronze/_silver/_gold)
 
     Raises:
         RuntimeError : si un schema est manquant
     """
     spark = _active_spark()
-    schemas = [f"{domain}_bronze", f"{domain}_silver", f"{domain}_gold"]
+    schemas = schemas or [f"{domain}_bronze", f"{domain}_silver", f"{domain}_gold"]
     _log("INFO", "validate_infra.start", pipeline_run_id, domain=domain, env=env, schemas=schemas)
 
     missing = []

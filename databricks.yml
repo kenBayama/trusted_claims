@@ -3,6 +3,12 @@
 
 bundle:
   name: trusted-claims
+sync:
+  exclude:
+    - .venv312/**
+    - .venv/**
+    - tests/**
+    - docs/**
 
 variables:
   env:
@@ -14,6 +20,14 @@ variables:
   warehouse_id:
     description: SQL Warehouse ID (Serverless)
     default: ""
+  alert_email:
+    description: Adresse de notification des echecs (fournie via BUNDLE_VAR_alert_email)
+
+artifacts:
+  trusted_claims_whl:
+    type: whl
+    build: python -m build --wheel
+    path: .
 
 targets:
   dev:
@@ -24,11 +38,25 @@ targets:
     variables:
       env: dev
       catalog: trusted_claims
+  
+  staging:
+    mode: production
+    workspace:
+      host: https://dbc-9c292961-966e.cloud.databricks.com/
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      env: staging
+      catalog: trusted_claims_staging
 
   prod:
     mode: production
     workspace:
       host: https://dbc-9c292961-966e.cloud.databricks.com/
+      # Chemin explicite : une seule copie deployee par target (pas d'email en dur)
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    # Production reelle : decommenter et renseigner un service principal (indisponible en Free Edition)
+    # run_as:
+    #   service_principal_name: <application-id>
     variables:
       env: prod
       catalog: trusted_claims_prod
@@ -36,3 +64,4 @@ targets:
 # Resources (jobs, pipelines...) will be added in resources/
 include:
   - resources/*.yml
+  - resources/jobs/*.yml
