@@ -4,7 +4,7 @@ POC Databricks Observabilité & Data Quality (Banque-Assurance).
 Production Ready (sauf volumes et compute limités – Free Edition, objectif < 30 €).
 
 ## Commandes
-- Format : `black src/ tests/`
+- Format : `ruff format src/ tests/`
 - Lint : `ruff check src/ tests/`
 - Types : `mypy src/`
 - Tests unitaires : `pytest tests/unit/ -v`

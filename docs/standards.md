@@ -14,7 +14,11 @@
   pour les nouveaux usages. Les Service Principals ne sont pas utilisés en Free Edition
   (limitation Account Console).
   (`dbutils.secrets.get()`). Aucun mot de passe, token ou cle dans le code, les notebooks ou les bundles.
-- **Qualite du code** : type hints obligatoires, formatage automatique (Black), linting (Ruff), type checking
+- **Authentification CLI / Asset Bundles** : OAuth U2M obligatoire pour le développement local
+  et les opérations attended (voir ADR 0002). Les Personal Access Tokens (PAT) sont interdits
+  pour les nouveaux usages. Les Service Principals ne sont pas utilisés en Free Edition
+  (limitation Account Console).
+- **Qualite du code** : type hints obligatoires, formatage automatique et linting (Ruff), type checking
   (mypy). Configuration centralisee dans `pyproject.toml`.
 - **Tests** : logique metier dans `src/` couverte par des tests unitaires dans `tests/`. Les notebooks ne sont
   pas testables directement - la logique metier doit etre extraite dans des modules Python.
@@ -335,7 +339,7 @@ Pas de `setup.py`, `.flake8`, `pytest.ini` ou `mypy.ini` separes : tout dans `py
 
 | Outil | Role | Commande |
 |-------|------|----------|
-| `black` | Formatage automatique | `black src/ tests/` |
+| `ruff` | Formatage automatique | `ruff format src/ tests/` |
 | `ruff` | Linting (remplace flake8 + isort) | `ruff check src/ tests/` |
 | `mypy` | Type checking statique | `mypy src/` |
 | `pytest` | Tests unitaires | `pytest tests/` |
@@ -386,7 +390,7 @@ Format JSON obligatoire pour tous les modules `src/`. Champs minimum :
 ### Structure cible
 
 ```
-pyproject.toml               # Package Python + config Black, Ruff, mypy, pytest (PEP 517/621)
+pyproject.toml               # Package Python + config Ruff, mypy, pytest (PEP 517/621)
 src/
 `-- trusted_claims/
     |-- __init__.py          # Package Python valide - requis pour imports sur cluster
