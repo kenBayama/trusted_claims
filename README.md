@@ -52,6 +52,15 @@ Trusted_Claims/
 | `policies` | `policies_bronze`, `policies_silver`, `policies_gold` | ⏳ Planifié |
 | `customers` | `customers_bronze`, `customers_silver`, `customers_gold` | ⏳ Planifié |
 
+## Authentification
+
+Ce projet utilise **OAuth U2M** (recommandation Databricks) pour le CLI et les Asset Bundles.
+
+### Configuration initiale
+```bash
+databricks auth login --host https://<your-workspace>.cloud.databricks.com
+
+
 ## Statut des phases
 | Phase | Description | Statut |
 |-------|-------------|--------|
