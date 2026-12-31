@@ -23,7 +23,7 @@ Cette Definition of Done (style production) s’applique à l’ensemble du proj
 ```
 Trusted_Claims/
   databricks.yml              # Asset Bundle racine
-  pyproject.toml              # Config centralisée (Black, Ruff, mypy, pytest)
+  pyproject.toml              # Config centralisée (Ruff, mypy, pytest)
   docs/
     standards.md              # Standard de développement (référence)
     definition-of-done.md
@@ -51,6 +51,15 @@ Trusted_Claims/
 | `claims` | `claims_bronze`, `claims_silver`, `claims_gold` | 🚧 En cours |
 | `policies` | `policies_bronze`, `policies_silver`, `policies_gold` | ⏳ Planifié |
 | `customers` | `customers_bronze`, `customers_silver`, `customers_gold` | ⏳ Planifié |
+
+## Authentification
+
+Ce projet utilise **OAuth U2M** (recommandation Databricks) pour le CLI et les Asset Bundles.
+
+### Configuration initiale
+```bash
+databricks auth login --host https://<your-workspace>.cloud.databricks.com
+```
 
 ## Statut des phases
 | Phase | Description | Statut |

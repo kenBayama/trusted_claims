@@ -23,7 +23,6 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "black>=24.0.0",
     "ruff>=0.6.0",
     "mypy>=1.11.0",
     "pytest>=8.0.0",
@@ -33,23 +32,6 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
-
-# ---------------------------------------------------------------------------
-# Black
-# ---------------------------------------------------------------------------
-[tool.black]
-line-length    = 100
-target-version = ["py311"]
-include        = '\.pyi?$'
-exclude        = '''
-/(
-    \.git
-  | \.venv312
-  | \.venv
-  | build
-  | dist
-)/
-'''
 
 # ---------------------------------------------------------------------------
 # Ruff  (remplace flake8 + isort + pyupgrade)
@@ -74,7 +56,7 @@ select = [
     "PL",   # pylint
 ]
 ignore = [
-    "E501",   # line too long (gere par black)
+    "E501",   # line too long (gere par ruff)
     "B008",   # do not perform function calls in default arguments
     "PLR0913", # too many arguments (fonctions Spark souvent longues)
     "PLR2004", # magic value comparison (acceptable pour les seuils metier)
@@ -87,6 +69,9 @@ force-sort-within-sections = true
 
 [tool.ruff.lint.per-file-ignores]
 "notebooks/**" = ["E402", "F401", "F811"]  # notebooks : imports hors ordre acceptes
+
+[tool.ruff.format]
+quote-style = "double"
 
 # ---------------------------------------------------------------------------
 # mypy

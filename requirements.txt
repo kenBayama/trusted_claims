@@ -14,7 +14,6 @@ chispa>=0.10.0          # assertions DataFrame utiles
 
 # Code quality
 ruff>=0.6.0
-black>=24.0.0
 
 # Utilities
 python-dotenv>=1.0.0
