@@ -61,6 +61,7 @@ Ce projet utilise **OAuth U2M** (recommandation Databricks) pour le CLI et les A
 databricks auth login --host https://<your-workspace>.cloud.databricks.com
 ```
 
+
 ## Statut des phases
 | Phase | Description | Statut |
 |-------|-------------|--------|
