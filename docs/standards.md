@@ -9,6 +9,10 @@
 - **Idempotence** : tous les pipelines et notebooks doivent pouvoir etre reexecutes sans effet de bord indesirable.
 - **Observabilite native** : lineage, tags, ownership, system tables et Lakehouse Monitoring des la conception.
 - **Secret management** : zero credential hardcode. Tous les secrets passent par Databricks Secret Scopes
+- **Authentification CLI / Asset Bundles** : OAuth U2M obligatoire pour le développement local
+  et les opérations attended (voir ADR 0002). Les Personal Access Tokens (PAT) sont interdits
+  pour les nouveaux usages. Les Service Principals ne sont pas utilisés en Free Edition
+  (limitation Account Console).
   (`dbutils.secrets.get()`). Aucun mot de passe, token ou cle dans le code, les notebooks ou les bundles.
 - **Qualite du code** : type hints obligatoires, formatage automatique (Black), linting (Ruff), type checking
   (mypy). Configuration centralisee dans `pyproject.toml`.
