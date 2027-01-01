@@ -310,3 +310,21 @@ class TestPartition:
         assert union.exceptAll(bronze.select("policy_id")).count() == 0
         assert silver.count() == silver.select("claim_id").distinct().count()
         print(f"silver={n_silver} quarantine={n_quarantine}")
+
+
+# ---------------------------------------------------------------------------
+# Metadonnees de rejet
+# ---------------------------------------------------------------------------
+
+
+class TestQuarantineMetadata:
+    def test_rejection_metadata_added(self, spark):
+        df = spark.createDataFrame([make_row(claim_amount=None)], RAW_SCHEMA)
+        row = build_quarantine(df, "run-42").collect()[0]
+        assert row["pipeline_run_id"] == "run-42"
+        assert row["rejected_at"] is not None
+
+    def test_silver_has_no_rejection_columns(self, spark):
+        df = spark.createDataFrame([make_row()], RAW_SCHEMA)
+        rejection_columns = {"rejection_reason", "rejected_at", "pipeline_run_id"}
+        assert not rejection_columns & set(clean_claims(df).columns)

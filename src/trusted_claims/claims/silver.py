@@ -116,7 +116,7 @@ def clean_claims(df: DataFrame) -> DataFrame:
     return _standardize_fields(kept)
 
 
-def build_quarantine(df: DataFrame) -> DataFrame:
+def build_quarantine(df: DataFrame, pipeline_run_id: str = "") -> DataFrame:
     """
     Construit la table de quarantaine à partir du DataFrame Bronze :
     - Enregistrements invalides (montant null/négatif/aberrant, claim_id null, date null)
@@ -125,13 +125,18 @@ def build_quarantine(df: DataFrame) -> DataFrame:
     Complément exact de clean_claims : clean + quarantaine == bronze.
 
     Args:
-        df : DataFrame Bronze brut
+        df              : DataFrame Bronze brut
+        pipeline_run_id : ID du run Databricks ayant produit le rejet
 
     Returns:
-        DataFrame de quarantaine avec colonne rejection_reason
+        DataFrame de quarantaine avec rejection_reason, rejected_at et pipeline_run_id
     """
-    return _classify(df).filter(F.col("rejection_reason").isNotNull())
-
+    return (
+        _classify(df)
+        .filter(F.col("rejection_reason").isNotNull())
+        .withColumn("rejected_at", F.current_timestamp())
+        .withColumn("pipeline_run_id", F.lit(pipeline_run_id))
+    )
 
 def write_silver(
     spark: SparkSession,
@@ -171,6 +176,8 @@ def run(
     catalog: str = "trusted_claims",
     bronze_schema: str = "claims_bronze",
     silver_schema: str = "claims_silver",
+    pipeline_run_id: str = "",
+
 ) -> tuple[DataFrame, DataFrame]:
     """
     Point d'entrée du pipeline Silver – Claims.
@@ -180,14 +187,14 @@ def run(
         catalog : Nom du catalogue Unity Catalog
         bronze_schema : Nom du schéma Bronze (source)
         silver_schema : Nom du schéma Silver (cible)
-
+        pipeline_run_id : ID du run Databricks, tracé en quarantaine
     Returns:
         Tuple (df_clean, df_quarantine)
     """
     logger.info("Démarrage pipeline Silver – Claims (catalog=%s)", catalog)
     df_bronze = spark.table(f"{catalog}.{bronze_schema}.claims_raw")
     df_clean = clean_claims(df_bronze)
-    df_quarantine = build_quarantine(df_bronze)
+    df_quarantine = build_quarantine(df_bronze, pipeline_run_id)
     write_silver(spark, df_clean, df_quarantine, catalog, silver_schema)
     logger.info("Pipeline Silver terminé")
     return df_clean, df_quarantine

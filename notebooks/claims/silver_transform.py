@@ -30,4 +30,5 @@ silver_run(
     catalog=catalog,
     bronze_schema=bronze_schema,
     silver_schema=silver_schema,
+    pipeline_run_id=pipeline_run_id,
 )
