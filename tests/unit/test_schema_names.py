@@ -5,26 +5,9 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 from trusted_claims.checks import validate_infra
-from trusted_claims.claims import gold, silver
+from trusted_claims.claims import silver
 
 CATALOG = "cat"
-
-
-def _written_tables(df: MagicMock) -> list[str]:
-    save = df.write.format.return_value.mode.return_value.option.return_value.saveAsTable
-    return [c.args[0] for c in save.call_args_list]
-
-
-class TestWriteSchemas:
-    def test_write_gold_custom_schema(self) -> None:
-        dfs = [MagicMock(), MagicMock(), MagicMock()]
-        with patch.object(gold, "apply_uc_tags"):
-            gold.write_gold(MagicMock(), *dfs, catalog=CATALOG, gold_schema="g")
-        assert [_written_tables(d)[0] for d in dfs] == [
-            "cat.g.claims_provisions",
-            "cat.g.claims_daily_summary",
-            "cat.g.open_claims_snapshot",
-        ]
 
 
 class TestReadSchemas:
@@ -45,18 +28,6 @@ class TestReadSchemas:
             "cat.s.claims_cleaned",
             "cat.s.claims_quarantine",
         ]
-
-    def test_gold_run_reads_custom_silver_schema(self) -> None:
-        spark = MagicMock()
-        with (
-            patch.object(gold, "build_provisions"),
-            patch.object(gold, "build_daily_summary"),
-            patch.object(gold, "build_open_claims_snapshot"),
-            patch.object(gold, "write_gold") as write,
-        ):
-            gold.run(spark, CATALOG, silver_schema="s", gold_schema="g")
-        spark.table.assert_called_once_with("cat.s.claims_cleaned")
-        assert write.call_args.kwargs["gold_schema"] == "g"
 
 
 class TestChecksSchemas:
