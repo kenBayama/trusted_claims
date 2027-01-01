@@ -1,6 +1,7 @@
 """
 Tests unitaires -- gold.py
-Couvre : build_* (transformations) et run_* (lecture, ecriture, tags).
+Couvre : build_* (transformations) et run_* (lecture, ecriture, tags)
+et validate_gold_output.
 """
 
 from __future__ import annotations
@@ -254,3 +255,43 @@ class TestRunGoldTables:
         save.assert_called_once_with(table_fqn)
         assert tags.call_args.args[:2] == (spark, table_fqn)
         assert tags.call_args.args[2]["layer"] == "gold"
+
+
+# ---------------------------------------------------------------------------
+# validate_gold_output
+# ---------------------------------------------------------------------------
+
+
+class TestValidateGoldOutput:
+    def test_checks_the_three_gold_tables(self):
+        with patch.object(gold, "validate_gold_quality") as validate:
+            gold.validate_gold_output("cat", "g", "run1")
+
+        checked = {c.kwargs["table"]: c.kwargs["checks"] for c in validate.call_args_list}
+        assert list(checked) == [
+            "cat.g.claims_provisions",
+            "cat.g.claims_daily_summary",
+            "cat.g.open_claims_snapshot",
+        ]
+        assert all(c.kwargs["pipeline_run_id"] == "run1" for c in validate.call_args_list)
+        assert all("min_rows" not in chk for chk in checked["cat.g.open_claims_snapshot"])
+
+    def test_failure_is_raised(self):
+        with (
+            patch.object(gold, "validate_gold_quality", side_effect=ValueError("ko")),
+            pytest.raises(ValueError, match="ko"),
+        ):
+            gold.validate_gold_output("cat", "g", "run1")
+
+    @pytest.mark.parametrize(
+        ("table", "build"),
+        [
+            ("claims_provisions", build_provisions),
+            ("claims_daily_summary", build_daily_summary),
+            ("open_claims_snapshot", build_open_claims_snapshot),
+        ],
+    )
+    def test_checked_columns_exist(self, spark, table, build):
+        df = build(spark.createDataFrame([make_silver_row()], SILVER_SCHEMA))
+        checked = {chk["column"] for chk in gold.GOLD_CHECKS[table] if "column" in chk}
+        assert checked <= set(df.columns)

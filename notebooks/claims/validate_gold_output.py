@@ -20,33 +20,8 @@ gold_schema     = dbutils.widgets.get("gold_schema")
 import logging
 logging.basicConfig(level=logging.INFO)
 
-from trusted_claims.checks import validate_gold_quality
+from trusted_claims.claims.gold import validate_gold_output
 
-# claims_provisions
-validate_gold_quality(
-    domain="claims",
-    catalog=catalog,
-    table=f"{catalog}.{gold_schema}.claims_provisions",
-    checks=[
-        {"min_rows": 1},
-        {"column": "claim_count",  "not_null": True, "min_val": 0},
-        {"column": "total_amount", "not_null": True, "min_val": 0},
-        {"column": "gold_load_timestamp", "not_null": True},
-    ],
-    pipeline_run_id=pipeline_run_id,
-)
-
-# claims_daily_summary
-validate_gold_quality(
-    domain="claims",
-    catalog=catalog,
-    table=f"{catalog}.{gold_schema}.claims_daily_summary",
-    checks=[
-        {"min_rows": 1},
-        {"column": "claim_count",  "not_null": True, "min_val": 0},
-        {"column": "total_amount", "not_null": True, "min_val": 0},
-    ],
-    pipeline_run_id=pipeline_run_id,
-)
+validate_gold_output(catalog, gold_schema, pipeline_run_id)
 
 print("Controles Gold OK")
