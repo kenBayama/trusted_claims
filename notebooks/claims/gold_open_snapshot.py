@@ -23,24 +23,8 @@ gold_schema     = dbutils.widgets.get("gold_schema")
 import logging
 logging.basicConfig(level=logging.INFO)
 
-from trusted_claims.claims.gold import build_open_claims_snapshot
-from trusted_claims.common import apply_uc_tags
+from trusted_claims.claims.gold import run_open_snapshot
 
-df_silver   = spark.table(f"{catalog}.{silver_schema}.claims_cleaned")
-df_snapshot = build_open_claims_snapshot(df_silver)
+n_rows = run_open_snapshot(spark, catalog, silver_schema, gold_schema)
 
-table_fqn = f"{catalog}.{gold_schema}.open_claims_snapshot"
-(
-    df_snapshot.write
-               .format("delta")
-               .mode("overwrite")
-               .option("overwriteSchema", "true")
-               .saveAsTable(table_fqn)
-)
-
-apply_uc_tags(spark, table_fqn, {
-    "owner": "data-engineering", "domain": "claims",
-    "layer": "gold", "sensitivity": "confidential", "sla": "T+1",
-})
-
-print(f"Gold open snapshot ecrite : {df_snapshot.count()} lignes")
+print(f"Gold open snapshot ecrite : {n_rows} lignes")

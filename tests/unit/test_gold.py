@@ -1,11 +1,12 @@
 """
 Tests unitaires -- gold.py
-Couvre : build_provisions, build_daily_summary, build_open_claims_snapshot.
+Couvre : build_* (transformations) et run_* (lecture, ecriture, tags).
 """
 
 from __future__ import annotations
 
 from datetime import date
+from unittest.mock import MagicMock, patch
 
 from pyspark.sql.types import (
     DateType,
@@ -14,7 +15,9 @@ from pyspark.sql.types import (
     StructField,
     StructType,
 )
+import pytest
 
+from trusted_claims.claims import gold
 from trusted_claims.claims.gold import (
     build_daily_summary,
     build_open_claims_snapshot,
@@ -212,3 +215,42 @@ class TestBuildOpenClaimsSnapshot:
             "snapshot_timestamp",
         }
         assert expected_cols.issubset(set(result.columns))
+
+
+# ---------------------------------------------------------------------------
+# run_provisions / run_daily_summary / run_open_snapshot
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("run_name", "build_name", "table"),
+    [
+        ("run_provisions", "build_provisions", "claims_provisions"),
+        ("run_daily_summary", "build_daily_summary", "claims_daily_summary"),
+        ("run_open_snapshot", "build_open_claims_snapshot", "open_claims_snapshot"),
+    ],
+)
+class TestRunGoldTables:
+    def test_reads_silver_overwrites_and_tags(self, run_name, build_name, table):
+        spark = MagicMock()
+        spark.table.return_value.count.return_value = 7
+        with (
+            patch.object(gold, build_name) as build,
+            patch.object(gold, "apply_uc_tags") as tags,
+        ):
+            n_rows = getattr(gold, run_name)(spark, "cat", "s", "g")
+
+        table_fqn = f"cat.g.{table}"
+        assert n_rows == 7
+        assert [c.args[0] for c in spark.table.call_args_list] == [
+            "cat.s.claims_cleaned",
+            table_fqn,
+        ]
+        build.assert_called_once_with(spark.table.return_value)
+        writer = build.return_value.write
+        writer.format.assert_called_once_with("delta")
+        writer.format.return_value.mode.assert_called_once_with("overwrite")
+        save = writer.format.return_value.mode.return_value.option.return_value.saveAsTable
+        save.assert_called_once_with(table_fqn)
+        assert tags.call_args.args[:2] == (spark, table_fqn)
+        assert tags.call_args.args[2]["layer"] == "gold"

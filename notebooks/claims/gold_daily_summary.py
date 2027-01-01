@@ -23,24 +23,8 @@ gold_schema     = dbutils.widgets.get("gold_schema")
 import logging
 logging.basicConfig(level=logging.INFO)
 
-from trusted_claims.claims.gold import build_daily_summary
-from trusted_claims.common import apply_uc_tags
+from trusted_claims.claims.gold import run_daily_summary
 
-df_silver = spark.table(f"{catalog}.{silver_schema}.claims_cleaned")
-df_daily  = build_daily_summary(df_silver)
+n_rows = run_daily_summary(spark, catalog, silver_schema, gold_schema)
 
-table_fqn = f"{catalog}.{gold_schema}.claims_daily_summary"
-(
-    df_daily.write
-            .format("delta")
-            .mode("overwrite")
-            .option("overwriteSchema", "true")
-            .saveAsTable(table_fqn)
-)
-
-apply_uc_tags(spark, table_fqn, {
-    "owner": "data-engineering", "domain": "claims",
-    "layer": "gold", "sensitivity": "confidential", "sla": "T+1",
-})
-
-print(f"Gold daily summary ecrite : {df_daily.count()} lignes")
+print(f"Gold daily summary ecrite : {n_rows} lignes")
