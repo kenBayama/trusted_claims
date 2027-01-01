@@ -6,11 +6,32 @@ Les fonctions dependant de SparkSession sont testees via mock.
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from trusted_claims.checks import notify_sla, validate_counts, validate_gold_quality
+from trusted_claims.checks import check_source, notify_sla, validate_counts, validate_gold_quality
+
+# ---------------------------------------------------------------------------
+# check_source -- logique de presence de fichiers
+# ---------------------------------------------------------------------------
+
+
+class TestCheckSource:
+    def test_missing_volume_raises(self, tmp_path: Path) -> None:
+        with pytest.raises(RuntimeError, match="inaccessible"):
+            check_source("claims", str(tmp_path / "absent"), "run")
+
+    def test_empty_file_raises(self, tmp_path: Path) -> None:
+        (tmp_path / "batch_0000.json").write_text("")
+        with pytest.raises(RuntimeError, match="vide"):
+            check_source("claims", str(tmp_path), "run")
+
+    def test_file_present_passes(self, tmp_path: Path) -> None:
+        (tmp_path / "batch_0000.json").write_text("{}")
+        check_source("claims", str(tmp_path), "run")
+
 
 # ---------------------------------------------------------------------------
 # validate_counts -- logique d'equation

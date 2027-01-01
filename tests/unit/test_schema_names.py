@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
-from trusted_claims.checks import check_source, validate_infra
-from trusted_claims.claims import bronze, gold, silver
+from trusted_claims.checks import validate_infra
+from trusted_claims.claims import gold, silver
 
 CATALOG = "cat"
 
@@ -16,18 +16,6 @@ def _written_tables(df: MagicMock) -> list[str]:
 
 
 class TestWriteSchemas:
-    def test_write_bronze_custom_schema(self) -> None:
-        df = MagicMock()
-        with patch.object(bronze, "apply_uc_tags"):
-            bronze.write_bronze(MagicMock(), df, CATALOG, bronze_schema="dev_x_claims_bronze")
-        assert _written_tables(df) == ["cat.dev_x_claims_bronze.claims_raw"]
-
-    def test_write_bronze_default_schema(self) -> None:
-        df = MagicMock()
-        with patch.object(bronze, "apply_uc_tags"):
-            bronze.write_bronze(MagicMock(), df, CATALOG)
-        assert _written_tables(df) == ["cat.claims_bronze.claims_raw"]
-
     def test_write_silver_custom_schema(self) -> None:
         clean, quarantine = MagicMock(), MagicMock()
         with patch.object(silver, "apply_uc_tags"):
@@ -72,13 +60,6 @@ class TestReadSchemas:
 
 
 class TestChecksSchemas:
-    @patch("trusted_claims.checks.SparkSession")
-    def test_check_source_custom_schema(self, mock_cls: MagicMock) -> None:
-        spark = mock_cls.getActiveSession.return_value
-        spark.table.return_value.count.return_value = 5
-        check_source("claims", CATALOG, "/v", "run1", bronze_schema="dev_claims_bronze")
-        spark.table.assert_called_once_with("cat.dev_claims_bronze.claims_raw")
-
     @patch("trusted_claims.checks.SparkSession")
     def test_validate_infra_custom_schemas(self, mock_cls: MagicMock) -> None:
         spark = mock_cls.getActiveSession.return_value

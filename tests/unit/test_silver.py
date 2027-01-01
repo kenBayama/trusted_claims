@@ -17,7 +17,7 @@ from pyspark.sql.types import (
     TimestampType,
 )
 
-from trusted_claims.claims.bronze import generate_synthetic_claims
+from trusted_claims.claims.data_generator import generate_batch
 from trusted_claims.claims.silver import (
     AMOUNT_MAX,
     _standardize_fields,
@@ -298,7 +298,7 @@ class TestPartition:
         assert split_amounts(spark, rows) == ([], [-1.0, -1.0])
 
     def test_silver_plus_quarantine_equals_bronze_on_synthetic_data(self, spark):
-        bronze = generate_synthetic_claims(spark)
+        bronze = spark.createDataFrame([make_row(**c) for c in generate_batch(0)], RAW_SCHEMA)
         silver = clean_claims(bronze)
         quarantine = build_quarantine(bronze)
 
@@ -310,6 +310,13 @@ class TestPartition:
         assert union.exceptAll(bronze.select("policy_id")).count() == 0
         assert silver.count() == silver.select("claim_id").distinct().count()
         print(f"silver={n_silver} quarantine={n_quarantine}")
+
+    def test_latest_file_wins_on_same_timestamp(self, spark):
+        rows = [
+            make_row(claim_amount=1000.0, source_file="batch_0000.json"),
+            make_row(claim_amount=2000.0, source_file="batch_0001.json"),
+        ]
+        assert split_amounts(spark, rows) == ([2000.0], [1000.0])
 
 
 # ---------------------------------------------------------------------------
