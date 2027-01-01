@@ -16,13 +16,6 @@ def _written_tables(df: MagicMock) -> list[str]:
 
 
 class TestWriteSchemas:
-    def test_write_silver_custom_schema(self) -> None:
-        clean, quarantine = MagicMock(), MagicMock()
-        with patch.object(silver, "apply_uc_tags"):
-            silver.write_silver(MagicMock(), clean, quarantine, CATALOG, silver_schema="s")
-        assert _written_tables(clean) == ["cat.s.claims_cleaned"]
-        assert _written_tables(quarantine) == ["cat.s.claims_quarantine"]
-
     def test_write_gold_custom_schema(self) -> None:
         dfs = [MagicMock(), MagicMock(), MagicMock()]
         with patch.object(gold, "apply_uc_tags"):
@@ -38,13 +31,20 @@ class TestReadSchemas:
     def test_silver_run_reads_custom_bronze_schema(self) -> None:
         spark = MagicMock()
         with (
-            patch.object(silver, "clean_claims"),
-            patch.object(silver, "build_quarantine"),
-            patch.object(silver, "write_silver") as write,
+            patch.object(silver, "_create_tables") as create,
+            patch.object(silver, "apply_uc_tags") as tags,
         ):
-            silver.run(spark, CATALOG, bronze_schema="b", silver_schema="s")
-        spark.table.assert_called_once_with("cat.b.claims_raw")
-        assert write.call_args.args[-1] == "s"
+            silver.run(spark, CATALOG, bronze_schema="b", silver_schema="s", checkpoint_path="/c")
+        spark.readStream.table.assert_called_once_with("cat.b.claims_raw")
+        assert create.call_args.args[1:] == (
+            "cat.b.claims_raw",
+            "cat.s.claims_cleaned",
+            "cat.s.claims_quarantine",
+        )
+        assert [c.args[1] for c in tags.call_args_list] == [
+            "cat.s.claims_cleaned",
+            "cat.s.claims_quarantine",
+        ]
 
     def test_gold_run_reads_custom_silver_schema(self) -> None:
         spark = MagicMock()

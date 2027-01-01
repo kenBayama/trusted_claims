@@ -8,6 +8,7 @@ Pas de SparkSession reelle : utilise chispa pour les assertions DataFrame.
 from __future__ import annotations
 
 from datetime import datetime
+from unittest.mock import MagicMock, patch
 
 from pyspark.sql.types import (
     DoubleType,
@@ -17,12 +18,14 @@ from pyspark.sql.types import (
     TimestampType,
 )
 
+from trusted_claims.claims import silver
 from trusted_claims.claims.data_generator import generate_batch
 from trusted_claims.claims.silver import (
     AMOUNT_MAX,
     _standardize_fields,
     build_quarantine,
     clean_claims,
+    split_batch,
 )
 
 # ---------------------------------------------------------------------------
@@ -335,3 +338,112 @@ class TestQuarantineMetadata:
         df = spark.createDataFrame([make_row()], RAW_SCHEMA)
         rejection_columns = {"rejection_reason", "rejected_at", "pipeline_run_id"}
         assert not rejection_columns & set(clean_claims(df).columns)
+
+
+# ---------------------------------------------------------------------------
+# Traitement incremental : split_batch
+# ---------------------------------------------------------------------------
+
+OLD = datetime(2024, 1, 1)
+NEW = datetime(2024, 2, 1)
+
+
+def bronze_df(spark, *rows):
+    return spark.createDataFrame(list(rows), RAW_SCHEMA)
+
+
+def silver_after(spark, *rows, batch_id=0):
+    """Table Silver telle qu'ecrite par un premier lot."""
+    return clean_claims(bronze_df(spark, *rows)).selectExpr(
+        "*", f"CAST({batch_id} AS BIGINT) AS silver_batch_id"
+    )
+
+
+def amounts(df):
+    return sorted(r["claim_amount"] for r in df.collect())
+
+
+class TestSplitBatch:
+    def test_new_claim_is_upserted_with_batch_id(self, spark):
+        existing = silver_after(spark, make_row(claim_id="CLM001"))
+        batch = bronze_df(spark, make_row(claim_id="CLM002"))
+        upserts, rejected = split_batch(batch, existing, 1)
+        row = upserts.collect()[0]
+        assert (row["claim_id"], row["silver_batch_id"]) == ("CLM002", 1)
+        assert upserts.columns == existing.columns
+        assert rejected.count() == 0
+
+    def test_newer_version_moves_old_one_to_quarantine(self, spark):
+        existing = silver_after(spark, make_row(claim_amount=1000.0, ingestion_timestamp=OLD))
+        batch = bronze_df(spark, make_row(claim_amount=2000.0, ingestion_timestamp=NEW))
+        upserts, rejected = split_batch(batch, existing, 1, "run-7")
+        assert amounts(upserts) == [2000.0]
+        row = rejected.collect()[0]
+        assert (row["claim_amount"], row["rejection_reason"]) == (1000.0, "duplicate_claim_id")
+        assert (row["incident_date"], row["pipeline_run_id"]) == ("2024-01-15", "run-7")
+
+    def test_older_version_goes_to_quarantine(self, spark):
+        existing = silver_after(spark, make_row(claim_amount=1000.0, ingestion_timestamp=NEW))
+        batch = bronze_df(spark, make_row(claim_amount=2000.0, ingestion_timestamp=OLD))
+        upserts, rejected = split_batch(batch, existing, 1)
+        assert upserts.count() == 0
+        assert amounts(rejected) == [2000.0]
+
+    def test_missing_report_date_does_not_beat_existing_one(self, spark):
+        existing = silver_after(spark, make_row(claim_amount=1000.0))
+        batch = bronze_df(spark, make_row(claim_amount=2000.0, report_date=None))
+        upserts, rejected = split_batch(batch, existing, 1)
+        assert upserts.count() == 0
+        assert amounts(rejected) == [2000.0]
+
+    def test_invalid_row_keeps_existing_version(self, spark):
+        existing = silver_after(spark, make_row(ingestion_timestamp=OLD))
+        batch = bronze_df(spark, make_row(claim_amount=-1.0, ingestion_timestamp=NEW))
+        upserts, rejected = split_batch(batch, existing, 1)
+        assert upserts.count() == 0
+        assert [r["rejection_reason"] for r in rejected.collect()] == ["invalid_amount"]
+
+    def test_replayed_batch_does_not_quarantine_its_own_rows(self, spark):
+        row = make_row(claim_amount=2000.0)
+        existing = silver_after(spark, row, batch_id=1)
+        upserts, rejected = split_batch(bronze_df(spark, row), existing, 1)
+        assert amounts(upserts) == [2000.0]
+        assert rejected.count() == 0
+
+    def test_parity_over_two_batches(self, spark):
+        first = bronze_df(spark, *[make_row(**c) for c in generate_batch(0)])
+        second = bronze_df(
+            spark, *[make_row(**c, ingestion_timestamp=NEW) for c in generate_batch(1)]
+        )
+        empty = silver_after(spark, make_row()).limit(0)
+        silver_1, quarantine_1 = split_batch(first, empty, 0)
+        upserts, quarantine_2 = split_batch(second, silver_1, 1)
+        silver_2 = silver_1.join(upserts, "claim_id", "left_anti").unionByName(upserts)
+
+        assert silver_2.count() + quarantine_1.count() + quarantine_2.count() == (
+            first.count() + second.count()
+        )
+        assert silver_2.count() == silver_2.select("claim_id").distinct().count()
+
+
+class TestProcessBatch:
+    def test_quarantine_is_appended_idempotently_before_merge(self):
+        batch, upserts, rejected, calls = MagicMock(), MagicMock(), MagicMock(), MagicMock()
+        writer = rejected.write.format.return_value.mode.return_value
+        with (
+            patch.object(silver, "split_batch", return_value=(upserts, rejected)),
+            patch.object(silver, "DeltaTable") as delta_table,
+        ):
+            calls.attach_mock(writer.option, "write")
+            calls.attach_mock(delta_table.forName, "merge")
+            silver._process_batch(
+                batch, 3, cleaned_fqn="c.s.cleaned", quarantine_fqn="c.s.q", pipeline_run_id="r"
+            )
+
+        rejected.write.format.return_value.mode.assert_called_once_with("append")
+        writer.option.assert_called_once_with("txnAppId", "trusted_claims.silver_quarantine")
+        writer.option.return_value.option.assert_called_once_with("txnVersion", 3)
+        names = [c[0] for c in calls.mock_calls]
+        assert names.index("write") < names.index("merge")
+        merge = delta_table.forName.return_value.alias.return_value.merge
+        assert merge.call_args.args[1] == "t.claim_id = s.claim_id"

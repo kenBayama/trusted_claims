@@ -13,4 +13,4 @@ resources:
       catalog_name: ${var.catalog}
       schema_name: ${resources.schemas.claims_bronze.name}
       volume_type: MANAGED
-      comment: "Checkpoints Auto Loader"
+      comment: "Checkpoints Auto Loader et Silver"
