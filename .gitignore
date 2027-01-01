@@ -13,3 +13,9 @@ data/
 *.csv
 *.json
 !**/sample_*.json
+
+.venv312/
+.coverage
+.continue/
+*.egg-info/build/
+dist/

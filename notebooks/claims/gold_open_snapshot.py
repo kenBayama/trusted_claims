@@ -8,15 +8,15 @@
 
 # COMMAND ----------
 
-%pip install -e /Workspace/Repos/${user}/Trusted_Claims --quiet
-
-# COMMAND ----------
-
 dbutils.widgets.text("pipeline_run_id", "", "Pipeline Run ID")
 dbutils.widgets.text("catalog",         "trusted_claims", "Catalog")
+dbutils.widgets.text("silver_schema",   "claims_silver", "Schema Silver")
+dbutils.widgets.text("gold_schema",     "claims_gold",   "Schema Gold")
 
 pipeline_run_id = dbutils.widgets.get("pipeline_run_id")
 catalog         = dbutils.widgets.get("catalog")
+silver_schema   = dbutils.widgets.get("silver_schema")
+gold_schema     = dbutils.widgets.get("gold_schema")
 
 # COMMAND ----------
 
@@ -26,10 +26,10 @@ logging.basicConfig(level=logging.INFO)
 from trusted_claims.claims.gold import build_open_claims_snapshot
 from trusted_claims.common import apply_uc_tags
 
-df_silver   = spark.table(f"{catalog}.claims_silver.claims_cleaned")
+df_silver   = spark.table(f"{catalog}.{silver_schema}.claims_cleaned")
 df_snapshot = build_open_claims_snapshot(df_silver)
 
-table_fqn = f"{catalog}.claims_gold.open_claims_snapshot"
+table_fqn = f"{catalog}.{gold_schema}.open_claims_snapshot"
 (
     df_snapshot.write
                .format("delta")

@@ -132,6 +132,7 @@ def write_bronze(
     spark: SparkSession,
     df: DataFrame,
     catalog: str = "trusted_claims",
+    bronze_schema: str = _SCHEMA,
 ) -> None:
     """
     Écrit le DataFrame Bronze dans Unity Catalog et applique les tags UC (idempotent).
@@ -140,8 +141,9 @@ def write_bronze(
         spark   : SparkSession active
         df      : DataFrame à écrire
         catalog : Nom du catalogue Unity Catalog (défaut : trusted_claims)
+        bronze_schema : Nom du schéma Bronze (défaut : claims_bronze)
     """
-    table_fqn = f"{catalog}.{_SCHEMA}.{_TABLE}"
+    table_fqn = f"{catalog}.{bronze_schema}.{_TABLE}"
     (
         df.write.format("delta")
         .mode("overwrite")
@@ -155,6 +157,7 @@ def write_bronze(
 def run(
     spark: SparkSession,
     catalog: str = "trusted_claims",
+    bronze_schema: str = _SCHEMA,
     n_rows: int = 2000,
 ) -> DataFrame:
     """
@@ -163,6 +166,7 @@ def run(
     Args:
         spark   : SparkSession active
         catalog : Nom du catalogue Unity Catalog
+        bronze_schema : Nom du schéma Bronze
         n_rows  : Nombre de lignes synthétiques à générer
 
     Returns:
@@ -170,6 +174,6 @@ def run(
     """
     logger.info("Démarrage pipeline Bronze – Claims (catalog=%s, n_rows=%d)", catalog, n_rows)
     df = generate_synthetic_claims(spark, n_rows)
-    write_bronze(spark, df, catalog)
+    write_bronze(spark, df, catalog, bronze_schema)
     logger.info("Pipeline Bronze terminé – %d lignes ingérées", n_rows)
     return df

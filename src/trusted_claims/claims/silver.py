@@ -47,28 +47,6 @@ _UC_TAGS_QUARANTINE = {
 # ── Fonctions internes ────────────────────────────────────────────────────────
 
 
-def _filter_valid(df: DataFrame) -> DataFrame:
-    """Retourne uniquement les enregistrements valides selon les règles métier."""
-    return df.filter(
-        F.col("claim_id").isNotNull()
-        & F.col("claim_amount").isNotNull()
-        & (F.col("claim_amount") > AMOUNT_MIN)
-        & (F.col("claim_amount") < AMOUNT_MAX)
-        & F.col("incident_date").isNotNull()
-    )
-
-
-def _filter_invalid(df: DataFrame) -> DataFrame:
-    """Retourne uniquement les enregistrements invalides selon les règles métier."""
-    return df.filter(
-        F.col("claim_id").isNull()
-        | F.col("claim_amount").isNull()
-        | (F.col("claim_amount") <= AMOUNT_MIN)
-        | (F.col("claim_amount") >= AMOUNT_MAX)
-        | F.col("incident_date").isNull()
-    )
-
-
 def _standardize_fields(df: DataFrame) -> DataFrame:
     """Standardise les champs : casse, trim, typage des dates."""
     return (
@@ -79,61 +57,18 @@ def _standardize_fields(df: DataFrame) -> DataFrame:
     )
 
 
-def _deduplicate(df: DataFrame) -> DataFrame:
-    """Déduplique par claim_id en conservant l'enregistrement le plus récent."""
-    window = Window.partitionBy("claim_id").orderBy(F.col("ingestion_timestamp").desc())
-    return df.withColumn("_rn", F.row_number().over(window)).filter(F.col("_rn") == 1).drop("_rn")
-
-
-# ── Fonctions publiques ───────────────────────────────────────────────────────
-
-
-def clean_claims(df: DataFrame) -> DataFrame:
+def _classify(df: DataFrame) -> DataFrame:
     """
-    Applique les règles Silver sur un DataFrame Bronze :
-    1. Filtre les enregistrements valides
-    2. Standardise les champs (casse, trim, cast des dates)
-    3. Déduplique par claim_id (conserve le plus récent)
+    Ajoute rejection_reason à chaque ligne Bronze (null = ligne destinée à Silver).
 
-    Args:
-        df : DataFrame Bronze brut
+    Source unique de la répartition : une ligne va soit dans Silver, soit en
+    quarantaine, jamais dans les deux.
 
-    Returns:
-        DataFrame Silver nettoyé
+    Parmi les lignes valides d'un même claim_id, la plus récente est conservée.
+    À ingestion_timestamp égal (cas d'un même batch), le départage se fait sur
+    report_date puis sur les autres colonnes, pour un résultat reproductible.
     """
-    return _deduplicate(_standardize_fields(_filter_valid(df)))
-
-
-def build_quarantine(df: DataFrame) -> DataFrame:
-    """
-    Construit la table de quarantaine à partir du DataFrame Bronze :
-    - Enregistrements invalides (montant null/négatif/aberrant, claim_id null, date null)
-    - Toutes les occurrences de claim_id dupliqués
-
-    Args:
-        df : DataFrame Bronze brut
-
-    Returns:
-        DataFrame de quarantaine avec colonne rejection_reason
-    """
-    # Enregistrements avec au moins un champ invalide
-    df_invalid = _filter_invalid(df)
-
-    # Toutes les occurrences de claim_id dupliqués
-    dup_ids = (
-        df.groupBy("claim_id")
-        .agg(F.count("*").alias("_cnt"))
-        .filter(F.col("_cnt") > 1)
-        .select("claim_id")
-    )
-    df_dups = df.join(F.broadcast(dup_ids), on="claim_id", how="inner")
-
-    # Union (sans doublons entre les deux sous-ensembles)
-    df_quarantine = df_invalid.unionByName(df_dups).distinct()
-
-    # Classification du motif de rejet
-    df_quarantine = df_quarantine.withColumn(
-        "rejection_reason",
+    field_reason = (
         F.when(F.col("claim_id").isNull(), F.lit("missing_claim_id"))
         .when(
             F.col("claim_amount").isNull()
@@ -142,10 +77,66 @@ def build_quarantine(df: DataFrame) -> DataFrame:
             F.lit("invalid_amount"),
         )
         .when(F.col("incident_date").isNull(), F.lit("missing_date"))
-        .otherwise(F.lit("duplicate_claim_id")),
     )
 
-    return df_quarantine
+    priority = ["ingestion_timestamp", "report_date"]
+    tie_breakers = priority + sorted(set(df.columns) - {"claim_id", *priority})
+    # Partition par validité : une ligne invalide, même plus récente,
+    # n'évince pas une ligne valide.
+    window = Window.partitionBy("claim_id", field_reason.isNull()).orderBy(
+        *[F.col(name).desc_nulls_last() for name in tie_breakers]
+    )
+
+    return df.withColumn(
+        "rejection_reason",
+        F.coalesce(
+            field_reason,
+            F.when(F.row_number().over(window) > 1, F.lit("duplicate_claim_id")),
+        ),
+    )
+
+
+# ── Fonctions publiques ───────────────────────────────────────────────────────
+
+
+def clean_claims(df: DataFrame) -> DataFrame:
+    """
+    Applique les règles Silver sur un DataFrame Bronze :
+    1. Écarte les enregistrements invalides
+    2. Déduplique par claim_id (conserve le plus récent)
+    3. Standardise les champs (casse, trim, cast des dates)
+
+    Args:
+        df : DataFrame Bronze brut
+
+    Returns:
+        DataFrame Silver nettoyé
+    """
+    kept = _classify(df).filter(F.col("rejection_reason").isNull()).drop("rejection_reason")
+    return _standardize_fields(kept)
+
+
+def build_quarantine(df: DataFrame, pipeline_run_id: str = "") -> DataFrame:
+    """
+    Construit la table de quarantaine à partir du DataFrame Bronze :
+    - Enregistrements invalides (montant null/négatif/aberrant, claim_id null, date null)
+    - Occurrences surnuméraires d'un claim_id (celle retenue par Silver est exclue)
+
+    Complément exact de clean_claims : clean + quarantaine == bronze.
+
+    Args:
+        df              : DataFrame Bronze brut
+        pipeline_run_id : ID du run Databricks ayant produit le rejet
+
+    Returns:
+        DataFrame de quarantaine avec rejection_reason, rejected_at et pipeline_run_id
+    """
+    return (
+        _classify(df)
+        .filter(F.col("rejection_reason").isNotNull())
+        .withColumn("rejected_at", F.current_timestamp())
+        .withColumn("pipeline_run_id", F.lit(pipeline_run_id))
+    )
 
 
 def write_silver(
@@ -153,6 +144,7 @@ def write_silver(
     df_clean: DataFrame,
     df_quarantine: DataFrame,
     catalog: str = "trusted_claims",
+    silver_schema: str = "claims_silver",
 ) -> None:
     """
     Écrit les DataFrames Silver dans Unity Catalog et applique les tags UC (idempotent).
@@ -162,13 +154,14 @@ def write_silver(
         df_clean      : DataFrame nettoyé → silver_claims.claims_cleaned
         df_quarantine : DataFrame de quarantaine → silver_claims.claims_quarantine
         catalog       : Nom du catalogue Unity Catalog
+        silver_schema : Nom du schéma Silver
     """
     table_configs = [
         (df_clean, "claims_cleaned", _UC_TAGS_CLEANED),
         (df_quarantine, "claims_quarantine", _UC_TAGS_QUARANTINE),
     ]
     for df_out, table_name, tags in table_configs:
-        table_fqn = f"{catalog}.claims_silver.{table_name}"
+        table_fqn = f"{catalog}.{silver_schema}.{table_name}"
         (
             df_out.write.format("delta")
             .mode("overwrite")
@@ -182,6 +175,9 @@ def write_silver(
 def run(
     spark: SparkSession,
     catalog: str = "trusted_claims",
+    bronze_schema: str = "claims_bronze",
+    silver_schema: str = "claims_silver",
+    pipeline_run_id: str = "",
 ) -> tuple[DataFrame, DataFrame]:
     """
     Point d'entrée du pipeline Silver – Claims.
@@ -189,14 +185,16 @@ def run(
     Args:
         spark   : SparkSession active
         catalog : Nom du catalogue Unity Catalog
-
+        bronze_schema : Nom du schéma Bronze (source)
+        silver_schema : Nom du schéma Silver (cible)
+        pipeline_run_id : ID du run Databricks, tracé en quarantaine
     Returns:
         Tuple (df_clean, df_quarantine)
     """
     logger.info("Démarrage pipeline Silver – Claims (catalog=%s)", catalog)
-    df_bronze = spark.table(f"{catalog}.claims_bronze.claims_raw")
+    df_bronze = spark.table(f"{catalog}.{bronze_schema}.claims_raw")
     df_clean = clean_claims(df_bronze)
-    df_quarantine = build_quarantine(df_bronze)
-    write_silver(spark, df_clean, df_quarantine, catalog)
+    df_quarantine = build_quarantine(df_bronze, pipeline_run_id)
+    write_silver(spark, df_clean, df_quarantine, catalog, silver_schema)
     logger.info("Pipeline Silver terminé")
     return df_clean, df_quarantine
