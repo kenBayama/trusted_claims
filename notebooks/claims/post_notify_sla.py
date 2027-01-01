@@ -4,6 +4,7 @@
 # MAGIC Post task : notification SLA. S'execute TOUJOURS (run_if: ALL_DONE).
 # MAGIC Echec Bronze, Silver ou Gold inclus -- jamais silencieux.
 # MAGIC Phase 2 : logging JSON structure uniquement.
+# MAGIC Echoue si une task precedente a echoue : le run passe en Failed (email on_failure).
 # MAGIC Phase 10 : notification reelle (Teams / email / PagerDuty).
 # MAGIC standards.md S2 -- max_retries: 1
 
@@ -12,23 +13,36 @@
 dbutils.widgets.text("pipeline_run_id", "", "Pipeline Run ID")
 dbutils.widgets.text("catalog",         "trusted_claims", "Catalog")
 dbutils.widgets.text("gold_schema",     "claims_gold",   "Schema Gold")
-dbutils.widgets.text("status",          "SUCCESS",      "Pipeline status (SUCCESS|FAILED|PARTIAL)")
+
+TASKS = [
+    "pre_check_source",
+    "pre_validate_infra",
+    "bronze_ingest",
+    "silver_transform",
+    "validate_silver",
+    "gold_provisions",
+    "gold_daily_summary",
+    "gold_open_snapshot",
+    "validate_gold_output",
+]
+for task in TASKS:
+    dbutils.widgets.text(f"state_{task}", "", f"Etat {task}")
 
 pipeline_run_id = dbutils.widgets.get("pipeline_run_id")
 catalog         = dbutils.widgets.get("catalog")
 gold_schema     = dbutils.widgets.get("gold_schema")
-status          = dbutils.widgets.get("status")
+task_states     = {task: dbutils.widgets.get(f"state_{task}") for task in TASKS}
 
 # COMMAND ----------
 
 import logging
 logging.basicConfig(level=logging.INFO)
 
-from trusted_claims.checks import notify_sla
+from trusted_claims.checks import report_pipeline_status
 
-notify_sla(
+report_pipeline_status(
     domain="claims",
-    status=status,
+    task_states=task_states,
     details={
         "catalog": catalog,
         "tables": [

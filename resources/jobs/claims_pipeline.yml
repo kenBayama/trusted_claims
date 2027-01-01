@@ -151,11 +151,28 @@ resources:
           max_retries: 1
           run_if: ALL_DONE
           depends_on:
+            - task_key: pre_check_source
+            - task_key: pre_validate_infra
+            - task_key: bronze_ingest
+            - task_key: silver_transform
+            - task_key: validate_silver
+            - task_key: gold_provisions
+            - task_key: gold_daily_summary
+            - task_key: gold_open_snapshot
             - task_key: validate_gold_output
           notebook_task:
             notebook_path: ../../notebooks/claims/post_notify_sla.py
             base_parameters:
               pipeline_run_id: "{{job.run_id}}"
+              state_pre_check_source: "{{tasks.pre_check_source.result_state}}"
+              state_pre_validate_infra: "{{tasks.pre_validate_infra.result_state}}"
+              state_bronze_ingest: "{{tasks.bronze_ingest.result_state}}"
+              state_silver_transform: "{{tasks.silver_transform.result_state}}"
+              state_validate_silver: "{{tasks.validate_silver.result_state}}"
+              state_gold_provisions: "{{tasks.gold_provisions.result_state}}"
+              state_gold_daily_summary: "{{tasks.gold_daily_summary.result_state}}"
+              state_gold_open_snapshot: "{{tasks.gold_open_snapshot.result_state}}"
+              state_validate_gold_output: "{{tasks.validate_gold_output.result_state}}"
               catalog: ${var.catalog}
               bronze_schema: ${resources.schemas.claims_bronze.name}
               silver_schema: ${resources.schemas.claims_silver.name}

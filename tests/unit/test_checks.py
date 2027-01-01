@@ -11,7 +11,13 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from trusted_claims.checks import check_source, notify_sla, validate_counts, validate_gold_quality
+from trusted_claims.checks import (
+    check_source,
+    notify_sla,
+    report_pipeline_status,
+    validate_counts,
+    validate_gold_quality,
+)
 
 # ---------------------------------------------------------------------------
 # check_source -- logique de presence de fichiers
@@ -213,3 +219,17 @@ class TestNotifySla:
             details={"error": "gate task failed"},
             pipeline_run_id="run_test_021",
         )
+
+
+class TestReportPipelineStatus:
+    def test_all_success_does_not_raise(self) -> None:
+        report_pipeline_status("claims", {"a": "success", "b": "success"}, {}, "run")
+
+    @pytest.mark.parametrize("state", ["failed", "upstream_failed", "timedout", ""])
+    def test_non_success_state_raises(self, state: str) -> None:
+        with pytest.raises(RuntimeError, match="bronze_ingest"):
+            report_pipeline_status("claims", {"bronze_ingest": state}, {}, "run")
+
+    def test_no_state_raises(self) -> None:
+        with pytest.raises(RuntimeError, match="aucun etat"):
+            report_pipeline_status("claims", {}, {}, "run")
