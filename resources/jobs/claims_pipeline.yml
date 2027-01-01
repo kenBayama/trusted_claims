@@ -1,0 +1,179 @@
+resources:
+  jobs:
+    claims_pipeline:
+      name: ${var.env}_claims_pipeline
+      max_concurrent_runs: 1
+
+      email_notifications:
+        on_failure:
+          - ${var.alert_email}
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - ../../dist/*.whl
+
+      tasks:
+        - task_key: pre_check_source
+          environment_key: default
+          max_retries: 2
+          notebook_task:
+            notebook_path: ../../notebooks/claims/pre_check_source.py
+            base_parameters:
+              pipeline_run_id: "{{job.run_id}}"
+              catalog: ${var.catalog}
+              env: ${var.env}
+              landing_path: /Volumes/${var.catalog}/${resources.schemas.claims_bronze.name}/${resources.volumes.claims_landing.name}
+              bronze_schema: ${resources.schemas.claims_bronze.name}
+              silver_schema: ${resources.schemas.claims_silver.name}
+              gold_schema: ${resources.schemas.claims_gold.name}
+
+        - task_key: pre_validate_infra
+          environment_key: default
+          max_retries: 0
+          notebook_task:
+            notebook_path: ../../notebooks/claims/pre_validate_infra.py
+            base_parameters:
+              pipeline_run_id: "{{job.run_id}}"
+              catalog: ${var.catalog}
+              env: ${var.env}
+              bronze_schema: ${resources.schemas.claims_bronze.name}
+              silver_schema: ${resources.schemas.claims_silver.name}
+              gold_schema: ${resources.schemas.claims_gold.name}
+
+        - task_key: bronze_ingest
+          environment_key: default
+          max_retries: 2
+          depends_on:
+            - task_key: pre_check_source
+            - task_key: pre_validate_infra
+          notebook_task:
+            notebook_path: ../../notebooks/claims/bronze_ingest.py
+            base_parameters:
+              pipeline_run_id: "{{job.run_id}}"
+              catalog: ${var.catalog}
+              landing_path: /Volumes/${var.catalog}/${resources.schemas.claims_bronze.name}/${resources.volumes.claims_landing.name}
+              checkpoint_path: /Volumes/${var.catalog}/${resources.schemas.claims_bronze.name}/${resources.volumes.claims_checkpoints.name}
+              bronze_schema: ${resources.schemas.claims_bronze.name}
+              silver_schema: ${resources.schemas.claims_silver.name}
+              gold_schema: ${resources.schemas.claims_gold.name}
+
+        - task_key: silver_transform
+          environment_key: default
+          max_retries: 1
+          depends_on:
+            - task_key: bronze_ingest
+          notebook_task:
+            notebook_path: ../../notebooks/claims/silver_transform.py
+            base_parameters:
+              pipeline_run_id: "{{job.run_id}}"
+              catalog: ${var.catalog}
+              bronze_schema: ${resources.schemas.claims_bronze.name}
+              silver_schema: ${resources.schemas.claims_silver.name}
+              gold_schema: ${resources.schemas.claims_gold.name}
+
+        - task_key: validate_silver
+          environment_key: default
+          max_retries: 0
+          depends_on:
+            - task_key: silver_transform
+          notebook_task:
+            notebook_path: ../../notebooks/claims/gate_validate_counts.py
+            base_parameters:
+              pipeline_run_id: "{{job.run_id}}"
+              catalog: ${var.catalog}
+              bronze_schema: ${resources.schemas.claims_bronze.name}
+              silver_schema: ${resources.schemas.claims_silver.name}
+              gold_schema: ${resources.schemas.claims_gold.name}
+
+        - task_key: gold_provisions
+          environment_key: default
+          max_retries: 1
+          depends_on:
+            - task_key: validate_silver
+          notebook_task:
+            notebook_path: ../../notebooks/claims/gold_provisions.py
+            base_parameters:
+              pipeline_run_id: "{{job.run_id}}"
+              catalog: ${var.catalog}
+              bronze_schema: ${resources.schemas.claims_bronze.name}
+              silver_schema: ${resources.schemas.claims_silver.name}
+              gold_schema: ${resources.schemas.claims_gold.name}
+
+        - task_key: gold_daily_summary
+          environment_key: default
+          max_retries: 1
+          depends_on:
+            - task_key: validate_silver
+          notebook_task:
+            notebook_path: ../../notebooks/claims/gold_daily_summary.py
+            base_parameters:
+              pipeline_run_id: "{{job.run_id}}"
+              catalog: ${var.catalog}
+              bronze_schema: ${resources.schemas.claims_bronze.name}
+              silver_schema: ${resources.schemas.claims_silver.name}
+              gold_schema: ${resources.schemas.claims_gold.name}
+
+        - task_key: gold_open_snapshot
+          environment_key: default
+          max_retries: 1
+          depends_on:
+            - task_key: validate_silver
+          notebook_task:
+            notebook_path: ../../notebooks/claims/gold_open_snapshot.py
+            base_parameters:
+              pipeline_run_id: "{{job.run_id}}"
+              catalog: ${var.catalog}
+              bronze_schema: ${resources.schemas.claims_bronze.name}
+              silver_schema: ${resources.schemas.claims_silver.name}
+              gold_schema: ${resources.schemas.claims_gold.name}
+
+        - task_key: validate_gold_output
+          environment_key: default
+          max_retries: 0
+          depends_on:
+            - task_key: gold_provisions
+            - task_key: gold_daily_summary
+            - task_key: gold_open_snapshot
+          notebook_task:
+            notebook_path: ../../notebooks/claims/validate_gold_output.py
+            base_parameters:
+              pipeline_run_id: "{{job.run_id}}"
+              catalog: ${var.catalog}
+              bronze_schema: ${resources.schemas.claims_bronze.name}
+              silver_schema: ${resources.schemas.claims_silver.name}
+              gold_schema: ${resources.schemas.claims_gold.name}
+
+        - task_key: post_notify_sla
+          environment_key: default
+          max_retries: 1
+          run_if: ALL_DONE
+          depends_on:
+            - task_key: pre_check_source
+            - task_key: pre_validate_infra
+            - task_key: bronze_ingest
+            - task_key: silver_transform
+            - task_key: validate_silver
+            - task_key: gold_provisions
+            - task_key: gold_daily_summary
+            - task_key: gold_open_snapshot
+            - task_key: validate_gold_output
+          notebook_task:
+            notebook_path: ../../notebooks/claims/post_notify_sla.py
+            base_parameters:
+              pipeline_run_id: "{{job.run_id}}"
+              state_pre_check_source: "{{tasks.pre_check_source.result_state}}"
+              state_pre_validate_infra: "{{tasks.pre_validate_infra.result_state}}"
+              state_bronze_ingest: "{{tasks.bronze_ingest.result_state}}"
+              state_silver_transform: "{{tasks.silver_transform.result_state}}"
+              state_validate_silver: "{{tasks.validate_silver.result_state}}"
+              state_gold_provisions: "{{tasks.gold_provisions.result_state}}"
+              state_gold_daily_summary: "{{tasks.gold_daily_summary.result_state}}"
+              state_gold_open_snapshot: "{{tasks.gold_open_snapshot.result_state}}"
+              state_validate_gold_output: "{{tasks.validate_gold_output.result_state}}"
+              catalog: ${var.catalog}
+              bronze_schema: ${resources.schemas.claims_bronze.name}
+              silver_schema: ${resources.schemas.claims_silver.name}
+              gold_schema: ${resources.schemas.claims_gold.name}

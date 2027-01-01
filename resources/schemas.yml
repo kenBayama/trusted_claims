@@ -1,0 +1,25 @@
+# Schemas Unity Catalog – Trusted Claims
+#
+# Les schémas UC sont de l'infrastructure → gérés ici via Asset Bundle,
+# PAS dans les notebooks ou les pipelines (standards.md §1 §7).
+#
+# Déploiement : databricks bundle deploy
+# Catalogue cible : défini par la variable ${var.catalog} (dev=trusted_claims, prod=trusted_claims_prod)
+
+resources:
+  schemas:
+
+    claims_bronze:
+      name: claims_bronze
+      catalog_name: ${var.catalog}
+      comment: "Bronze layer – raw claims data, as-is ingestion (Trusted Claims)"
+
+    claims_silver:
+      name: claims_silver
+      catalog_name: ${var.catalog}
+      comment: "Silver layer – cleaned, deduplicated and quarantined claims data (Trusted Claims)"
+
+    claims_gold:
+      name: claims_gold
+      catalog_name: ${var.catalog}
+      comment: "Gold layer – business aggregates for provisioning and reporting (Trusted Claims)"
