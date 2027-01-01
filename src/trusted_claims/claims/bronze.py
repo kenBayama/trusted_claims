@@ -133,7 +133,6 @@ def write_bronze(
     df: DataFrame,
     catalog: str = "trusted_claims",
     bronze_schema: str = _SCHEMA,
-
 ) -> None:
     """
     Écrit le DataFrame Bronze dans Unity Catalog et applique les tags UC (idempotent).

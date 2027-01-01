@@ -138,6 +138,7 @@ def build_quarantine(df: DataFrame, pipeline_run_id: str = "") -> DataFrame:
         .withColumn("pipeline_run_id", F.lit(pipeline_run_id))
     )
 
+
 def write_silver(
     spark: SparkSession,
     df_clean: DataFrame,
@@ -177,7 +178,6 @@ def run(
     bronze_schema: str = "claims_bronze",
     silver_schema: str = "claims_silver",
     pipeline_run_id: str = "",
-
 ) -> tuple[DataFrame, DataFrame]:
     """
     Point d'entrée du pipeline Silver – Claims.
