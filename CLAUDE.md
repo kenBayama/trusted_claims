@@ -21,7 +21,7 @@ Production Ready (sauf volumes et compute limités – Free Edition, objectif < 
 - Organisation code : domaine → couche (jamais l’inverse).
 
 ## Architecture & contraintes
-- Catalogue UC : `data_quality`. Domaine principal : `claims` (schemas `claims_bronze/silver/gold`).
+- Catalogue UC : `trusted_claims`. Domaine principal : `claims` (schemas `claims_bronze/silver/gold`).
 - Serverless prioritaire. Clusters classiques : auto-termination ≤ 10 min.
 - Volumes limités (1k–5k lignes). Suivi des coûts via system tables.
 - Type hints obligatoires. Logging JSON structuré. Tests obligatoires avant commit.

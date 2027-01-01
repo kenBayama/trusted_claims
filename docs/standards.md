@@ -34,7 +34,7 @@
 
 | Element | Convention | Exemple | Phase |
 |---------|------------|---------|-------|
-| Catalogue | snake_case, court | `data_quality` | Toutes |
+| Catalogue | snake_case, court | `trusted_claims` | Toutes |
 | Schema | `{domain}_{layer}` | `claims_bronze`, `claims_gold` | Toutes |
 | Table | snake_case, descriptif | `claims_raw`, `claims_cleaned`, `claims_provisions` | Toutes |
 | Colonne | snake_case | `claim_id`, `claim_amount`, `incident_date` | Toutes |
