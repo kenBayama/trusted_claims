@@ -25,6 +25,7 @@ resources:
               pipeline_run_id: "{{job.run_id}}"
               catalog: ${var.catalog}
               env: ${var.env}
+              landing_path: /Volumes/${var.catalog}/${resources.schemas.claims_bronze.name}/${resources.volumes.claims_landing.name}
               bronze_schema: ${resources.schemas.claims_bronze.name}
               silver_schema: ${resources.schemas.claims_silver.name}
               gold_schema: ${resources.schemas.claims_gold.name}
@@ -53,6 +54,8 @@ resources:
             base_parameters:
               pipeline_run_id: "{{job.run_id}}"
               catalog: ${var.catalog}
+              landing_path: /Volumes/${var.catalog}/${resources.schemas.claims_bronze.name}/${resources.volumes.claims_landing.name}
+              checkpoint_path: /Volumes/${var.catalog}/${resources.schemas.claims_bronze.name}/${resources.volumes.claims_checkpoints.name}
               bronze_schema: ${resources.schemas.claims_bronze.name}
               silver_schema: ${resources.schemas.claims_silver.name}
               gold_schema: ${resources.schemas.claims_gold.name}

@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 import json
 import logging
+from pathlib import Path
 from typing import Any
 
 from pyspark.sql import SparkSession
@@ -42,41 +43,31 @@ def _log(level: str, event: str, pipeline_run_id: str, **kwargs: Any) -> None:
 # ---------------------------------------------------------------------------
 
 
-def check_source(
-    domain: str,
-    catalog: str,
-    volume_path: str,
-    pipeline_run_id: str,
-    bronze_schema: str | None = None,
-) -> None:
+def check_source(domain: str, volume_path: str, pipeline_run_id: str) -> None:
     """
-    Pre task -- verifie que la source est accessible et non vide.
-    Phase 2 : verifie que la table Bronze existe et contient des lignes.
+    Pre task -- verifie que le Volume landing est accessible et contient des fichiers.
 
     Args:
         domain          : nom du domaine (ex: 'claims')
-        catalog         : catalogue Unity Catalog
-        volume_path     : chemin volume source (informatif Phase 2)
+        volume_path     : chemin du Volume landing
         pipeline_run_id : ID du run Databricks
-        bronze_schema   : schema Bronze (defaut : {domain}_bronze)
 
     Raises:
-        RuntimeError : si la table Bronze est vide ou inaccessible
+        RuntimeError : si le Volume est inaccessible ou sans fichier JSON non vide
     """
-    spark = _active_spark()
-    table = f"{catalog}.{bronze_schema or f'{domain}_bronze'}.{domain}_raw"
-    _log("INFO", "check_source.start", pipeline_run_id, domain=domain, table=table)
-    try:
-        count = spark.table(table).count()
-    except Exception as exc:
-        _log("ERROR", "check_source.failed", pipeline_run_id, domain=domain, error=str(exc))
-        raise RuntimeError(f"Source inaccessible : {table}") from exc
+    landing = Path(volume_path)
+    _log("INFO", "check_source.start", pipeline_run_id, domain=domain, path=volume_path)
 
-    if count == 0:
-        _log("ERROR", "check_source.empty", pipeline_run_id, domain=domain, table=table)
-        raise RuntimeError(f"Source vide : {table}")
+    if not landing.is_dir():
+        _log("ERROR", "check_source.failed", pipeline_run_id, domain=domain, path=volume_path)
+        raise RuntimeError(f"Source inaccessible : {volume_path}")
 
-    _log("INFO", "check_source.ok", pipeline_run_id, domain=domain, table=table, row_count=count)
+    n_files = sum(1 for f in landing.glob("*.json") if f.stat().st_size > 0)
+    if n_files == 0:
+        _log("ERROR", "check_source.empty", pipeline_run_id, domain=domain, path=volume_path)
+        raise RuntimeError(f"Source vide : {volume_path}")
+
+    _log("INFO", "check_source.ok", pipeline_run_id, domain=domain, file_count=n_files)
 
 
 def validate_infra(

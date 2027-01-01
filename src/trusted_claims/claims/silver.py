@@ -66,7 +66,8 @@ def _classify(df: DataFrame) -> DataFrame:
 
     Parmi les lignes valides d'un même claim_id, la plus récente est conservée.
     À ingestion_timestamp égal (cas d'un même batch), le départage se fait sur
-    report_date puis sur les autres colonnes, pour un résultat reproductible.
+    source_file, report_date puis sur les autres colonnes, pour un résultat
+    reproductible.
     """
     field_reason = (
         F.when(F.col("claim_id").isNull(), F.lit("missing_claim_id"))
@@ -79,7 +80,7 @@ def _classify(df: DataFrame) -> DataFrame:
         .when(F.col("incident_date").isNull(), F.lit("missing_date"))
     )
 
-    priority = ["ingestion_timestamp", "report_date"]
+    priority = ["ingestion_timestamp", "source_file", "report_date"]
     tie_breakers = priority + sorted(set(df.columns) - {"claim_id", *priority})
     # Partition par validité : une ligne invalide, même plus récente,
     # n'évince pas une ligne valide.

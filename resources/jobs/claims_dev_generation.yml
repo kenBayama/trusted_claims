@@ -1,0 +1,29 @@
+# Job de generation de donnees synthetiques - deploye uniquement sur la target dev
+targets:
+  dev:
+    resources:
+      jobs:
+        claims_dev_generation:
+          name: dev_claims_generation
+          max_concurrent_runs: 1
+
+          environments:
+            - environment_key: default
+              spec:
+                environment_version: "3"
+                dependencies:
+                  - ../../dist/*.whl
+
+          tasks:
+            - task_key: generate_landing
+              environment_key: default
+              notebook_task:
+                notebook_path: ../../notebooks/claims/dev_generate_landing.py
+                base_parameters:
+                  landing_path: /Volumes/${var.catalog}/${resources.schemas.claims_bronze.name}/${resources.volumes.claims_landing.name}
+
+            - task_key: run_pipeline
+              depends_on:
+                - task_key: generate_landing
+              run_job_task:
+                job_id: ${resources.jobs.claims_pipeline.id}

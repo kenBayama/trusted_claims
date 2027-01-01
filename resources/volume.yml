@@ -1,0 +1,16 @@
+# Volumes Unity Catalog - Trusted Claims
+resources:
+  volumes:
+    claims_landing:
+      name: landing
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.claims_bronze.name}
+      volume_type: MANAGED
+      comment: "Fichiers sources des sinistres (JSON)"
+
+    claims_checkpoints:
+      name: checkpoints
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.claims_bronze.name}
+      volume_type: MANAGED
+      comment: "Checkpoints Auto Loader"
