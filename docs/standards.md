@@ -9,10 +9,6 @@
 - **Idempotence** : tous les pipelines et notebooks doivent pouvoir etre reexecutes sans effet de bord indesirable.
 - **Observabilite native** : lineage, tags, ownership, system tables et Lakehouse Monitoring des la conception.
 - **Secret management** : zero credential hardcode. Tous les secrets passent par Databricks Secret Scopes
-- **Authentification CLI / Asset Bundles** : OAuth U2M obligatoire pour le développement local
-  et les opérations attended (voir ADR 0002). Les Personal Access Tokens (PAT) sont interdits
-  pour les nouveaux usages. Les Service Principals ne sont pas utilisés en Free Edition
-  (limitation Account Console).
   (`dbutils.secrets.get()`). Aucun mot de passe, token ou cle dans le code, les notebooks ou les bundles.
 - **Authentification CLI / Asset Bundles** : OAuth U2M obligatoire pour le développement local
   et les opérations attended (voir ADR 0002). Les Personal Access Tokens (PAT) sont interdits
@@ -22,6 +18,8 @@
   (mypy). Configuration centralisee dans `pyproject.toml`.
 - **Tests** : logique metier dans `src/` couverte par des tests unitaires dans `tests/`. Les notebooks ne sont
   pas testables directement - la logique metier doit etre extraite dans des modules Python.
+  Toutes les couches (Bronze, Silver, Gold) sont couvertes, y compris les regles de qualite,
+  les rejets et les agregats. Les tests doivent passer en local avant tout commit.
 - **Alerting a deux couches** :
   - Couche 1 (natif Databricks) : `email_notifications` dans le bundle - declenche pour toute task en echec,
     y compris Bronze et Silver. Zero code, latence en secondes.
@@ -488,8 +486,8 @@ IS 'Montant total provisionne en euros. Ne peut pas etre negatif.';
 Tags = filtrage et gouvernance automatise. Comments = documentation dans le data catalog UC.
 Les deux sont complementaires et obligatoires.
 
-**Privileges** : least-privilege - READ sur Silver pour les consommateurs, READ/WRITE uniquement
-pour les pipelines de production via service principal.
+**Privileges** : least-privilege - les analystes ont `SELECT` sur Gold uniquement ; les pipelines de
+production ont READ/WRITE sur leurs seuls schemas, via service principal.
 
 **Row-level security et column masking** pour les donnees sensibles (Phase 8).
 
