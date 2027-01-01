@@ -70,6 +70,7 @@ resources:
             base_parameters:
               pipeline_run_id: "{{job.run_id}}"
               catalog: ${var.catalog}
+              checkpoint_path: /Volumes/${var.catalog}/${resources.schemas.claims_bronze.name}/${resources.volumes.claims_checkpoints.name}
               bronze_schema: ${resources.schemas.claims_bronze.name}
               silver_schema: ${resources.schemas.claims_silver.name}
               gold_schema: ${resources.schemas.claims_gold.name}

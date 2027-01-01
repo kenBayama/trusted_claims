@@ -2,7 +2,10 @@
 Silver layer – Claims domain
 Nettoyage, typage, déduplication et quarantaine des sinistres.
 
-Source          : bronze_claims.claims_raw
+Source          : bronze_claims.claims_raw (lecture incrémentale, trigger availableNow)
+Write mode      : MERGE sur claim_id (claims_cleaned), append (claims_quarantine)
+Reprise         : la quarantaine est écrite avant le MERGE, avec txnAppId/txnVersion.
+                  Reconstruire Silver = supprimer les deux tables ET le checkpoint.
 Transformations : filtrage, standardisation (casse/trim/dates), déduplication par claim_id (keep latest)
 Qualité         : rejet vers claims_quarantine avec rejection_reason explicite
 Expectations    : claim_id NOT NULL | 0 < claim_amount < 100 000 | incident_date NOT NULL
@@ -13,8 +16,10 @@ Owner           : data-engineering
 
 from __future__ import annotations
 
+from functools import partial
 import logging
 
+from delta.tables import DeltaTable
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.window import Window
@@ -26,6 +31,14 @@ logger = logging.getLogger(__name__)
 # Seuils de validation métier
 AMOUNT_MIN: float = 0.0
 AMOUNT_MAX: float = 100_000.0
+
+_MERGE_KEY = "claim_id"
+# Ordre de fraîcheur entre deux versions d'un même sinistre
+_ORDER_COLUMNS = ["ingestion_timestamp", "source_file", "report_date"]
+# Lot streaming ayant écrit la ligne Silver, pour reconnaître un lot rejoué
+_BATCH_ID = "silver_batch_id"
+# À changer si le checkpoint est recréé sans supprimer la quarantaine
+_TXN_APP_ID = "trusted_claims.silver_quarantine"
 
 # Tags Unity Catalog (standards.md §6)
 _UC_TAGS_CLEANED = {
@@ -140,62 +153,135 @@ def build_quarantine(df: DataFrame, pipeline_run_id: str = "") -> DataFrame:
     )
 
 
-def write_silver(
-    spark: SparkSession,
-    df_clean: DataFrame,
-    df_quarantine: DataFrame,
-    catalog: str = "trusted_claims",
-    silver_schema: str = "claims_silver",
-) -> None:
+def split_batch(
+    batch: DataFrame,
+    existing: DataFrame,
+    batch_id: int,
+    pipeline_run_id: str = "",
+) -> tuple[DataFrame, DataFrame]:
     """
-    Écrit les DataFrames Silver dans Unity Catalog et applique les tags UC (idempotent).
+    Répartit un lot Bronze au regard de la table Silver existante.
 
     Args:
-        spark         : SparkSession active
-        df_clean      : DataFrame nettoyé → silver_claims.claims_cleaned
-        df_quarantine : DataFrame de quarantaine → silver_claims.claims_quarantine
-        catalog       : Nom du catalogue Unity Catalog
-        silver_schema : Nom du schéma Silver
+        batch           : nouvelles lignes Bronze
+        existing        : table claims_cleaned avant application du lot
+        batch_id        : numéro du micro-batch
+        pipeline_run_id : ID du run Databricks, tracé en quarantaine
+
+    Returns:
+        Tuple (upserts, rejected) : lignes à MERGER dans Silver et lignes à
+        ajouter à la quarantaine (rejets du lot et versions remplacées).
     """
-    table_configs = [
-        (df_clean, "claims_cleaned", _UC_TAGS_CLEANED),
-        (df_quarantine, "claims_quarantine", _UC_TAGS_QUARANTINE),
-    ]
-    for df_out, table_name, tags in table_configs:
-        table_fqn = f"{catalog}.{silver_schema}.{table_name}"
-        (
-            df_out.write.format("delta")
-            .mode("overwrite")
-            .option("overwriteSchema", "true")
-            .saveAsTable(table_fqn)
-        )
-        apply_uc_tags(spark, table_fqn, tags)
-        logger.info("Silver table écrite et taguée : %s", table_fqn)
+    candidates = clean_claims(batch)
+    # Les lignes écrites par ce même lot (rejeu) ne comptent pas comme existantes
+    current = existing.filter(F.col(_BATCH_ID) != batch_id)
+    current_order = current.select(_MERGE_KEY, F.struct(*_ORDER_COLUMNS).alias("_current_order"))
+    compared = candidates.join(current_order, _MERGE_KEY, "left")
+    wins = F.col("_current_order").isNull() | (F.struct(*_ORDER_COLUMNS) >= F.col("_current_order"))
+
+    winners = compared.filter(wins)
+    upserts = winners.select(*candidates.columns).withColumn(
+        _BATCH_ID, F.lit(batch_id).cast("long")
+    )
+    stale = compared.filter(~wins).select(*batch.columns)
+    replaced_ids = winners.filter(F.col("_current_order").isNotNull()).select(_MERGE_KEY)
+    displaced = current.join(replaced_ids, _MERGE_KEY, "left_semi").select(*batch.columns)
+
+    # Les dates typées de Silver reviennent au format texte de Bronze
+    superseded = (
+        stale.unionByName(displaced)
+        .withColumn("incident_date", F.col("incident_date").cast("string"))
+        .withColumn("report_date", F.col("report_date").cast("string"))
+        .withColumn("rejection_reason", F.lit("duplicate_claim_id"))
+        .withColumn("rejected_at", F.current_timestamp())
+        .withColumn("pipeline_run_id", F.lit(pipeline_run_id))
+    )
+    rejected = build_quarantine(batch, pipeline_run_id).unionByName(superseded)
+    return upserts, rejected
+
+
+def _process_batch(
+    batch: DataFrame,
+    batch_id: int,
+    *,
+    cleaned_fqn: str,
+    quarantine_fqn: str,
+    pipeline_run_id: str,
+) -> None:
+    """Applique un micro-batch : ajout en quarantaine, puis MERGE dans Silver."""
+    spark = batch.sparkSession
+    upserts, rejected = split_batch(batch, spark.table(cleaned_fqn), batch_id, pipeline_run_id)
+
+    # Avant le MERGE : les versions remplacées sont lues dans Silver
+    (
+        rejected.write.format("delta")
+        .mode("append")
+        .option("txnAppId", _TXN_APP_ID)
+        .option("txnVersion", batch_id)
+        .saveAsTable(quarantine_fqn)
+    )
+    (
+        DeltaTable.forName(spark, cleaned_fqn)
+        .alias("t")
+        .merge(upserts.alias("s"), f"t.{_MERGE_KEY} = s.{_MERGE_KEY}")
+        .whenMatchedUpdateAll()
+        .whenNotMatchedInsertAll()
+        .execute()
+    )
+
+
+def _create_tables(
+    spark: SparkSession, bronze_fqn: str, cleaned_fqn: str, quarantine_fqn: str
+) -> None:
+    """Crée les tables Silver vides au premier run (sans effet si elles existent)."""
+    empty = spark.table(bronze_fqn).limit(0)
+    cleaned = clean_claims(empty).withColumn(_BATCH_ID, F.lit(0).cast("long"))
+    cleaned.write.format("delta").mode("ignore").saveAsTable(cleaned_fqn)
+    build_quarantine(empty).write.format("delta").mode("ignore").saveAsTable(quarantine_fqn)
 
 
 def run(
     spark: SparkSession,
-    catalog: str = "trusted_claims",
-    bronze_schema: str = "claims_bronze",
-    silver_schema: str = "claims_silver",
+    catalog: str,
+    bronze_schema: str,
+    silver_schema: str,
+    checkpoint_path: str,
+    *,
     pipeline_run_id: str = "",
-) -> tuple[DataFrame, DataFrame]:
+) -> None:
     """
     Point d'entrée du pipeline Silver – Claims.
 
     Args:
-        spark   : SparkSession active
-        catalog : Nom du catalogue Unity Catalog
-        bronze_schema : Nom du schéma Bronze (source)
-        silver_schema : Nom du schéma Silver (cible)
+        spark           : SparkSession active
+        catalog         : Nom du catalogue Unity Catalog
+        bronze_schema   : Nom du schéma Bronze (source)
+        silver_schema   : Nom du schéma Silver (cible)
+        checkpoint_path : chemin du Volume des checkpoints
         pipeline_run_id : ID du run Databricks, tracé en quarantaine
-    Returns:
-        Tuple (df_clean, df_quarantine)
     """
+    bronze_fqn = f"{catalog}.{bronze_schema}.claims_raw"
+    cleaned_fqn = f"{catalog}.{silver_schema}.claims_cleaned"
+    quarantine_fqn = f"{catalog}.{silver_schema}.claims_quarantine"
+
     logger.info("Démarrage pipeline Silver – Claims (catalog=%s)", catalog)
-    df_bronze = spark.table(f"{catalog}.{bronze_schema}.claims_raw")
-    df_clean = clean_claims(df_bronze)
-    df_quarantine = build_quarantine(df_bronze, pipeline_run_id)
-    write_silver(spark, df_clean, df_quarantine, catalog, silver_schema)
+    _create_tables(spark, bronze_fqn, cleaned_fqn, quarantine_fqn)
+    query = (
+        spark.readStream.table(bronze_fqn)
+        .writeStream.foreachBatch(
+            partial(
+                _process_batch,
+                cleaned_fqn=cleaned_fqn,
+                quarantine_fqn=quarantine_fqn,
+                pipeline_run_id=pipeline_run_id,
+            )
+        )
+        .option("checkpointLocation", f"{checkpoint_path}/silver_claims")
+        .trigger(availableNow=True)
+        .start()
+    )
+    query.awaitTermination()
+
+    apply_uc_tags(spark, cleaned_fqn, _UC_TAGS_CLEANED)
+    apply_uc_tags(spark, quarantine_fqn, _UC_TAGS_QUARANTINE)
     logger.info("Pipeline Silver terminé")
-    return df_clean, df_quarantine
