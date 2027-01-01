@@ -90,6 +90,6 @@ Voir `docs/cost-rules.md` pour le détail.
 
 ## Prérequis
 - Azure Databricks Workspace avec Unity Catalog activé
-- Accès à un catalogue (ex. `data_quality`)
+- Accès à un catalogue (ex. `trusted_claims`)
 - Permissions pour créer schemas, tables, jobs, pipelines et monitorer les system tables
 
