@@ -323,3 +323,32 @@ def notify_sla(
         details=details,
     )
     # Phase 10 : remplacer par appel Teams/email/PagerDuty
+
+
+def report_pipeline_status(
+    domain: str,
+    task_states: dict[str, str],
+    details: dict,
+    pipeline_run_id: str,
+) -> None:
+    """
+    Post task -- journalise le statut reel du pipeline, puis echoue si une task a echoue.
+
+    post_notify_sla est la derniere task du DAG : si elle reussit, Databricks classe le
+    run en "Succeeded with failures" et n'envoie pas l'email on_failure.
+
+    Args:
+        domain          : nom du domaine
+        task_states     : result_state de chaque task, par task_key
+        details         : informations complementaires
+        pipeline_run_id : ID du run Databricks
+
+    Raises:
+        RuntimeError : si un etat differe de 'success' ou si aucun etat n'est fourni
+    """
+    failed = {task: state for task, state in task_states.items() if state != "success"}
+    status = "FAILED" if failed or not task_states else "SUCCESS"
+    notify_sla(domain, status, {**details, "failed_tasks": failed}, pipeline_run_id)
+
+    if status == "FAILED":
+        raise RuntimeError(f"Pipeline {domain} en echec : {failed or 'aucun etat recu'}")
